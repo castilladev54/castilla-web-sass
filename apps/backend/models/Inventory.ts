@@ -13,6 +13,7 @@ export interface IInventory extends Document {
   stock?: mongoose.Types.Decimal128 | number | string;
 }
 
+
 const inventorySchema = new Schema<IInventory>(
   {
     product_id: { type: Schema.Types.ObjectId, required: true, ref: "Product" },

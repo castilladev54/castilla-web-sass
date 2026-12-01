@@ -6,3 +6,4 @@ node_modules/
 .vercel.json
 isolate-*.log
 .backend_analysis.md
+.script
