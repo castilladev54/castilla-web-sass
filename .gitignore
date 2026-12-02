@@ -43,9 +43,17 @@ Thumbs.db
 
 .vercel
 
-.script
-.~$JYN118_Respaldo_Historico_InventarioCRUD_2026-12-01T13-18-48-276Z
-.JYN118_Respaldo_Historico_InventarioCRUD_2026-12-01T13-18-48-276Z
-.product-stock-audit
+# Scripts operativos de migración y respaldos de clientes
+apps/backend/scripts/migrate-jyminimarket-catalog.ts
+apps/backend/scripts/export-jyminimarket-historical-backup.ts
+
+# Respaldos históricos generados
+JY_Minimarket_Respaldo_Historico_*.xlsx
+JYN118_Respaldo_Historico_*.xlsx
 
 
+# Archivos temporales de Microsoft Office
+~$*.xlsx
+~$*.xls
+~$*.docx
+~$*.pptx
