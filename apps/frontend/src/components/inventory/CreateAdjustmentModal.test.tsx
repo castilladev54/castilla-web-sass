@@ -8,11 +8,37 @@ import type {
   Product,
   ProductId,
 } from '@inventory/shared';
+import toast from 'react-hot-toast';
 import CreateAdjustmentModal from './CreateAdjustmentModal';
 import { useCreateAdjustment } from '../../hooks/queries/useAdjustmentQueries';
 import { useAllProductsForPOS } from '../../hooks/queries/useProductQueries';
 import { useBranchesQuery } from '../../hooks/queries/useBranchQueries';
 import { useAuthStore } from '../../store/authStore';
+
+vi.mock('../BarcodeScanner', () => ({
+  default: ({
+    isOpen,
+    onClose,
+    onScan,
+  }: {
+    isOpen: boolean;
+    onClose: () => void;
+    onScan: (code: string) => void;
+  }) =>
+    isOpen ? (
+      <div data-testid="barcode-scanner-mock">
+        <button type="button" onClick={() => onScan('7593333333333')}>
+          Simular escaneo válido
+        </button>
+        <button type="button" onClick={() => onScan('0000000000000')}>
+          Simular escaneo inexistente
+        </button>
+        <button type="button" onClick={onClose}>
+          Cerrar escáner mock
+        </button>
+      </div>
+    ) : null,
+}));
 
 vi.mock('../../hooks/queries/useAdjustmentQueries', () => ({
   useCreateAdjustment: vi.fn(),
@@ -267,5 +293,33 @@ describe('CreateAdjustmentModal - buscador y selector de productos', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Limpiar' }));
     expect(searchInput.value).toBe('');
     expect(screen.queryByText(/No se encontraron productos/)).toBeNull();
+  });
+
+  it('abre el escáner junto al buscador y selecciona el producto escaneado', () => {
+    render(<CreateAdjustmentModal isOpen={true} onClose={onCloseMock} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Escanear código de barras con cámara' }));
+    expect(screen.getByTestId('barcode-scanner-mock')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Simular escaneo válido' }));
+
+    expect(screen.queryByTestId('barcode-scanner-mock')).toBeNull();
+    const select = screen.getByLabelText('Seleccionar producto') as HTMLSelectElement;
+    expect(select.value).toBe('prod-3');
+    expect(screen.getByText('Seleccionado: Aceite Vatel 1L')).toBeTruthy();
+    expect(toast.success).toHaveBeenCalledWith('Producto encontrado: Aceite Vatel 1L');
+  });
+
+  it('muestra aviso si el código escaneado con cámara no coincide con ningún producto', () => {
+    render(<CreateAdjustmentModal isOpen={true} onClose={onCloseMock} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Escanear código de barras con cámara' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Simular escaneo inexistente' }));
+
+    expect(screen.queryByTestId('barcode-scanner-mock')).toBeNull();
+    expect(screen.getByText('No se encontraron productos para «0000000000000».')).toBeTruthy();
+    expect(toast.error).toHaveBeenCalledWith(
+      'No se encontró ningún producto con el código 0000000000000',
+    );
   });
 });

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { X, Save, AlertCircle, Search, Check } from 'lucide-react';
+import { X, Save, AlertCircle, Search, Check, Camera } from 'lucide-react';
 import Button from '../atoms/Button';
 import InputText from '../atoms/InputText';
 import TextArea from '../atoms/TextArea';
+import BarcodeScanner from '../BarcodeScanner';
 import { useCreateAdjustment } from '../../hooks/queries/useAdjustmentQueries';
 import { useAllProductsForPOS } from '../../hooks/queries/useProductQueries';
 import { useBranchesQuery } from '../../hooks/queries/useBranchQueries';
@@ -64,6 +65,7 @@ const CreateAdjustmentModal = ({ isOpen, onClose }: Props) => {
   const [productId, setProductId] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [isSearchListOpen, setIsSearchListOpen] = useState(false);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [quantity, setQuantity] = useState('');
   const [reason, setReason] = useState<AdjustmentReasonOption>('CORRECTION');
   const [notes, setNotes] = useState('');
@@ -145,6 +147,31 @@ const CreateAdjustmentModal = ({ isOpen, onClose }: Props) => {
     setIsSearchListOpen(false);
   };
 
+  const findExactBarcodeMatch = (normalizedCode: string): Product | undefined =>
+    products.find(
+      (product) => normalizeSearchText(product.barcode ?? '') === normalizedCode,
+    );
+
+  const handleBarcodeScan = (code: string) => {
+    const trimmedCode = code.trim();
+    const normalizedCode = normalizeSearchText(trimmedCode);
+    setIsScannerOpen(false);
+
+    if (!normalizedCode) return;
+
+    setSearchTerm(trimmedCode);
+
+    const matchedProduct = findExactBarcodeMatch(normalizedCode);
+    if (matchedProduct) {
+      handleSelectProduct(matchedProduct);
+      toast.success(`Producto encontrado: ${matchedProduct.name}`);
+      return;
+    }
+
+    setIsSearchListOpen(true);
+    toast.error(`No se encontró ningún producto con el código ${trimmedCode}`);
+  };
+
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Escape') {
       event.stopPropagation();
@@ -159,9 +186,7 @@ const CreateAdjustmentModal = ({ isOpen, onClose }: Props) => {
 
     if (!normalizedSearch) return;
 
-    const exactBarcodeMatch = products.find(
-      (product) => normalizeSearchText(product.barcode ?? '') === normalizedSearch,
-    );
+    const exactBarcodeMatch = findExactBarcodeMatch(normalizedSearch);
 
     if (exactBarcodeMatch) {
       handleSelectProduct(exactBarcodeMatch);
@@ -212,8 +237,9 @@ const CreateAdjustmentModal = ({ isOpen, onClose }: Props) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-      <section
+    <>
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+        <section
         className="w-full max-w-lg bg-[#1a1a24] rounded-2xl border border-white/10 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
         role="dialog"
         aria-modal="true"
@@ -278,46 +304,65 @@ const CreateAdjustmentModal = ({ isOpen, onClose }: Props) => {
                 )}
               </div>
 
-              {/* Buscador por nombre o código de barras */}
-              <div className="relative">
-                <Search
-                  size={16}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  id="adjustment-product-search"
-                  type="search"
-                  value={searchTerm}
-                  onChange={(e) => {
-                    const nextTerm = e.target.value;
-                    setSearchTerm(nextTerm);
-                    setIsSearchListOpen(nextTerm.trim().length > 0);
-                  }}
-                  onFocus={() => {
-                    if (searchTerm.trim().length > 0) {
-                      setIsSearchListOpen(true);
-                    }
-                  }}
-                  onKeyDown={handleSearchKeyDown}
-                  placeholder="Buscar por nombre o código de barras..."
-                  aria-label="Buscar producto por nombre o código de barras"
-                  aria-expanded={isSearchListOpen && normalizedSearch.length > 0}
-                  aria-controls="adjustment-product-results"
-                  disabled={isLoadingProducts}
-                  autoComplete="off"
-                  className="w-full bg-black/30 border border-white/10 rounded-xl pl-10 pr-9 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500 transition disabled:opacity-50"
-                />
-                {searchTerm && (
-                  <button
+              {/* Buscador por nombre o código de barras + escáner */}
+              <div>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Search
+                      size={16}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="adjustment-product-search"
+                      type="search"
+                      value={searchTerm}
+                      onChange={(e) => {
+                        const nextTerm = e.target.value;
+                        setSearchTerm(nextTerm);
+                        setIsSearchListOpen(nextTerm.trim().length > 0);
+                      }}
+                      onFocus={() => {
+                        if (searchTerm.trim().length > 0) {
+                          setIsSearchListOpen(true);
+                        }
+                      }}
+                      onKeyDown={handleSearchKeyDown}
+                      placeholder="Buscar por nombre o código de barras..."
+                      aria-label="Buscar producto por nombre o código de barras"
+                      aria-expanded={isSearchListOpen && normalizedSearch.length > 0}
+                      aria-controls="adjustment-product-results"
+                      disabled={isLoadingProducts}
+                      autoComplete="off"
+                      className="w-full bg-black/30 border border-white/10 rounded-xl pl-10 pr-9 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500 transition disabled:opacity-50"
+                    />
+                    {searchTerm && (
+                      <button
+                        type="button"
+                        onClick={handleClearSearch}
+                        aria-label="Limpiar búsqueda de producto"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white transition"
+                      >
+                        <X size={15} />
+                      </button>
+                    )}
+                  </div>
+
+                  <Button
                     type="button"
-                    onClick={handleClearSearch}
-                    aria-label="Limpiar búsqueda de producto"
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white transition"
+                    variant="outline"
+                    onClick={() => setIsScannerOpen(true)}
+                    disabled={isLoadingProducts}
+                    aria-label="Escanear código de barras con cámara"
+                    title="Escanear código de barras"
+                    className="h-[42px] w-[42px] !p-0 shrink-0 flex items-center justify-center bg-black/30 border-white/10 hover:bg-orange-500/20 hover:border-orange-500/40 rounded-xl transition group"
                   >
-                    <X size={15} />
-                  </button>
-                )}
+                    <Camera
+                      className="w-5 h-5 text-orange-500 group-hover:scale-110 transition-transform"
+                      aria-hidden="true"
+                    />
+                  </Button>
+                </div>
 
                 {/* Resultados rápidos del buscador */}
                 {isSearchListOpen && normalizedSearch.length > 0 && (
@@ -507,8 +552,15 @@ const CreateAdjustmentModal = ({ isOpen, onClose }: Props) => {
             Guardar
           </Button>
         </footer>
-      </section>
-    </div>
+        </section>
+      </div>
+
+      <BarcodeScanner
+        isOpen={isScannerOpen}
+        onClose={() => setIsScannerOpen(false)}
+        onScan={handleBarcodeScan}
+      />
+    </>
   );
 };
 
