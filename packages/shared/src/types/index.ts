@@ -156,7 +156,7 @@ export type PaymentMethod =
   | 'Transferencia'
   | 'Zelle'
   | 'Punto de Venta'
-  | 'BioPago';
+  | 'BIOPAGO';
 
 export interface SaleItem {
   product_id: ProductId;
