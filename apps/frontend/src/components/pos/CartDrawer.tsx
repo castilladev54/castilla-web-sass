@@ -232,8 +232,8 @@ const CartDrawer = ({
                           }`}>
                             <InputText
                               type="number"
-                              min={item.unit_type === "unidad" ? "1" : "0.01"}
-                              step={item.unit_type === "unidad" ? "1" : "0.01"}
+                              min={item.unit_type === "unidad" ? "1" : "0.001"}
+                              step={item.unit_type === "unidad" ? "1" : "0.001"}
                               value={item.quantity}
                               onChange={(e) => onQtyChange(index, e.target.value)}
                               aria-label={`Cantidad de ${item.name}`}
@@ -371,6 +371,7 @@ const CartDrawer = ({
                       <option value="Tarjeta">Tarjeta</option>
                       <option value="Pago Movil">Pago Móvil</option>
                       <option value="Transferencia">Transferencia</option>
+                       <option value="Transferencia">Bio Pago</option>
                       <option value="Zelle">Zelle</option>
                     </select>
                   </div>

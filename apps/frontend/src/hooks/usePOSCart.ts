@@ -1,9 +1,24 @@
-import { useState, useCallback, useMemo, useRef, useEffect, useReducer } from "react";
+import {
+  useState,
+  useCallback,
+  useMemo,
+  useRef,
+  useEffect,
+  useReducer,
+} from "react";
 import toast from "react-hot-toast";
 import Big from "big.js";
 import type { Product, ProductId, UnitType } from "@inventory/shared";
 
-const PAYMENT_METHODS = ["Efectivo", "Divisas", "Tarjeta", "Pago Movil", "Transferencia", "Zelle"];
+const PAYMENT_METHODS = [
+  "Efectivo",
+  "Divisas",
+  "Tarjeta",
+  "Pago Movil",
+  "Bio Pago",
+  "Transferencia",
+  "Zelle",
+];
 
 export interface POSCartItem {
   product_id: ProductId;
@@ -26,12 +41,23 @@ export interface CartState {
 }
 
 export type CartAction =
-  | { type: 'ADD_ITEM'; product: Product; quantity: string | number; maxStockStr: string; operationId: string }
-  | { type: 'CHANGE_ITEM_QTY'; index: number; quantity: string; operationId: string }
-  | { type: 'REMOVE_ITEM'; index: number }
-  | { type: 'MODIFY_LAST_ITEM_QTY'; delta: number; operationId: string }
-  | { type: 'CLEAR_CART' }
-  | { type: 'RESET_CART' };
+  | {
+      type: "ADD_ITEM";
+      product: Product;
+      quantity: string | number;
+      maxStockStr: string;
+      operationId: string;
+    }
+  | {
+      type: "CHANGE_ITEM_QTY";
+      index: number;
+      quantity: string;
+      operationId: string;
+    }
+  | { type: "REMOVE_ITEM"; index: number }
+  | { type: "MODIFY_LAST_ITEM_QTY"; delta: number; operationId: string }
+  | { type: "CLEAR_CART" }
+  | { type: "RESET_CART" };
 
 function parseBig(val: string | number | undefined): Big | null {
   if (val === "" || val == null) return null;
@@ -44,7 +70,7 @@ function parseBig(val: string | number | undefined): Big | null {
 
 function validateQuantity(
   quantity: Big,
-  unitType: UnitType
+  unitType: UnitType,
 ): "INVALID_QUANTITY" | null {
   if (quantity.lte(0)) {
     return "INVALID_QUANTITY";
@@ -59,21 +85,35 @@ function validateQuantity(
 
 function cartReducer(state: CartState, action: CartAction): CartState {
   switch (action.type) {
-    case 'ADD_ITEM': {
+    case "ADD_ITEM": {
       const { product, quantity, maxStockStr, operationId } = action;
 
       const maxStock = parseBig(maxStockStr);
       const qtyToAdd = parseBig(quantity);
 
       if (!maxStock || !qtyToAdd) {
-        return { ...state, error: { id: operationId, code: "INVALID_NUMERIC_VALUE", productId: product._id } };
+        return {
+          ...state,
+          error: {
+            id: operationId,
+            code: "INVALID_NUMERIC_VALUE",
+            productId: product._id,
+          },
+        };
       }
 
-      const validationError = validateQuantity(qtyToAdd, product.unit_type || "unidad");
+      const validationError = validateQuantity(
+        qtyToAdd,
+        product.unit_type || "unidad",
+      );
       if (validationError) {
         return {
           ...state,
-          error: { id: operationId, code: validationError, productId: product._id }
+          error: {
+            id: operationId,
+            code: validationError,
+            productId: product._id,
+          },
         };
       }
 
@@ -85,21 +125,42 @@ function cartReducer(state: CartState, action: CartAction): CartState {
         if (!item) return state;
         const currentQty = parseBig(item.quantity);
         if (!currentQty) {
-          return { ...state, error: { id: operationId, code: "INVALID_NUMERIC_VALUE", productId: product._id } };
+          return {
+            ...state,
+            error: {
+              id: operationId,
+              code: "INVALID_NUMERIC_VALUE",
+              productId: product._id,
+            },
+          };
         }
         const newQty = currentQty.plus(qtyToAdd);
         if (newQty.gt(maxStock)) {
-          return { ...state, error: { id: operationId, code: "INSUFFICIENT_STOCK", productId: product._id } };
+          return {
+            ...state,
+            error: {
+              id: operationId,
+              code: "INSUFFICIENT_STOCK",
+              productId: product._id,
+            },
+          };
         }
         const nextItems = state.items.map((it, i) =>
-          i === idx ? { ...it, quantity: newQty.toString() } : it
+          i === idx ? { ...it, quantity: newQty.toString() } : it,
         );
 
         return { ...state, items: nextItems, error: null };
       }
 
       if (qtyToAdd.gt(maxStock)) {
-        return { ...state, error: { id: operationId, code: "INSUFFICIENT_STOCK", productId: product._id } };
+        return {
+          ...state,
+          error: {
+            id: operationId,
+            code: "INSUFFICIENT_STOCK",
+            productId: product._id,
+          },
+        };
       }
 
       const newItem: POSCartItem = {
@@ -114,45 +175,69 @@ function cartReducer(state: CartState, action: CartAction): CartState {
       return { ...state, items: [...state.items, newItem], error: null };
     }
 
-    case 'CHANGE_ITEM_QTY': {
+    case "CHANGE_ITEM_QTY": {
       const { index, quantity, operationId } = action;
 
       const item = state.items[index];
       if (!item) return state;
+      
+      // Permitir estados intermedios durante la edición.
+      if (quantity === "" || /^0\.0*$/.test(quantity)) {
+        const nextItems = state.items.map((it, i) =>
+          i === index ? { ...it, quantity } : it,
+        );
 
-      if (quantity === "") {
-        const nextItems = state.items.map((it, i) => i === index ? { ...it, quantity: "" } : it);
         return { ...state, items: nextItems, error: null };
       }
 
       const qty = parseBig(quantity);
 
-      console.log("🔥 QTY REDUCER", {
-        quantity,
-        parsed: qty?.toString(),
-        unitType: item.unit_type,
-        isPositive: qty?.gt(0),
-        isInteger: qty?.mod(1).eq(0),
-      });
-
       if (!qty) {
-        return { ...state, error: { id: operationId, code: "INVALID_NUMERIC_VALUE", productId: item.product_id } };
+        return {
+          ...state,
+          error: {
+            id: operationId,
+            code: "INVALID_NUMERIC_VALUE",
+            productId: item.product_id,
+          },
+        };
+      }
+
+      // Permitir cero temporalmente mientras el usuario escribe una cantidad decimal.
+      if (qty.eq(0)) {
+        const nextItems = state.items.map((it, i) =>
+          i === index ? { ...it, quantity } : it,
+        );
+
+        return { ...state, items: nextItems, error: null };
       }
 
       const validationError = validateQuantity(qty, item.unit_type || "unidad");
       if (validationError) {
-        return { ...state, error: { id: operationId, code: validationError, productId: item.product_id } };
+        return {
+          ...state,
+          error: {
+            id: operationId,
+            code: validationError,
+            productId: item.product_id,
+          },
+        };
       }
 
       const maxStock = parseBig(item.maxStock);
 
       if (!maxStock) {
-        return { ...state, error: { id: operationId, code: "INVALID_NUMERIC_VALUE", productId: item.product_id } };
+        return {
+          ...state,
+          error: {
+            id: operationId,
+            code: "INVALID_NUMERIC_VALUE",
+            productId: item.product_id,
+          },
+        };
       }
 
-
       if (qty.gt(maxStock)) {
-
         return {
           ...state,
           error: {
@@ -165,15 +250,21 @@ function cartReducer(state: CartState, action: CartAction): CartState {
 
       const canonicalQty = qty.toString();
 
-      const nextItems = state.items.map((it, i) => i === index ? { ...it, quantity: canonicalQty } : it);
+      const nextItems = state.items.map((it, i) =>
+        i === index ? { ...it, quantity: canonicalQty } : it,
+      );
       return { ...state, items: nextItems, error: null };
     }
 
-    case 'REMOVE_ITEM': {
-      return { ...state, items: state.items.filter((_, i) => i !== action.index), error: null };
+    case "REMOVE_ITEM": {
+      return {
+        ...state,
+        items: state.items.filter((_, i) => i !== action.index),
+        error: null,
+      };
     }
 
-    case 'MODIFY_LAST_ITEM_QTY': {
+    case "MODIFY_LAST_ITEM_QTY": {
       const { delta, operationId } = action;
       if (state.items.length === 0) return state;
 
@@ -186,24 +277,55 @@ function cartReducer(state: CartState, action: CartAction): CartState {
       const deltaBig = parseBig(delta);
 
       if (!currentQty || !maxStock || !deltaBig) {
-        return { ...state, error: { id: operationId, code: "INVALID_NUMERIC_VALUE", productId: item.product_id } };
+        return {
+          ...state,
+          error: {
+            id: operationId,
+            code: "INVALID_NUMERIC_VALUE",
+            productId: item.product_id,
+          },
+        };
       }
 
       const newQty = currentQty.plus(deltaBig);
 
       if (newQty.lt(0)) {
-        return { ...state, error: { id: operationId, code: "INVALID_QUANTITY", productId: item.product_id } };
+        return {
+          ...state,
+          error: {
+            id: operationId,
+            code: "INVALID_QUANTITY",
+            productId: item.product_id,
+          },
+        };
       }
 
       if (newQty.gt(0)) {
-        const validationError = validateQuantity(newQty, item.unit_type || "unidad");
+        const validationError = validateQuantity(
+          newQty,
+          item.unit_type || "unidad",
+        );
         if (validationError) {
-          return { ...state, error: { id: operationId, code: validationError, productId: item.product_id } };
+          return {
+            ...state,
+            error: {
+              id: operationId,
+              code: validationError,
+              productId: item.product_id,
+            },
+          };
         }
       }
 
       if (newQty.gt(maxStock)) {
-        return { ...state, error: { id: operationId, code: "INSUFFICIENT_STOCK", productId: item.product_id } };
+        return {
+          ...state,
+          error: {
+            id: operationId,
+            code: "INSUFFICIENT_STOCK",
+            productId: item.product_id,
+          },
+        };
       }
 
       const nextItems = [...state.items];
@@ -216,8 +338,8 @@ function cartReducer(state: CartState, action: CartAction): CartState {
       return { ...state, items: nextItems, error: null };
     }
 
-    case 'CLEAR_CART':
-    case 'RESET_CART': {
+    case "CLEAR_CART":
+    case "RESET_CART": {
       return { ...state, items: [], error: null };
     }
 
@@ -231,13 +353,10 @@ export function usePOSCart() {
   const { items, error } = state;
 
   useEffect(() => {
-
-
     if (!error) return;
 
     switch (error.code) {
       case "INSUFFICIENT_STOCK":
-
         toast.error("Stock insuficiente en la sucursal");
         break;
       case "INVALID_QUANTITY":
@@ -253,17 +372,30 @@ export function usePOSCart() {
   const [cartPulse, setCartPulse] = useState(false);
   const idempotencyKeyRef = useRef<string | null>(null);
 
-  const handleAddItem = useCallback((product: Product, quantity: string | number = "1", getBranchStock: (p: Product) => string) => {
-    idempotencyKeyRef.current = null;
-    const maxStockStr = getBranchStock(product);
+  const handleAddItem = useCallback(
+    (
+      product: Product,
+      quantity: string | number = "1",
+      getBranchStock: (p: Product) => string,
+    ) => {
+      idempotencyKeyRef.current = null;
+      const maxStockStr = getBranchStock(product);
 
-    const operationId = crypto.randomUUID();
+      const operationId = crypto.randomUUID();
 
-    dispatch({ type: 'ADD_ITEM', product, quantity, maxStockStr, operationId });
+      dispatch({
+        type: "ADD_ITEM",
+        product,
+        quantity,
+        maxStockStr,
+        operationId,
+      });
 
-    setCartPulse(true);
-    setTimeout(() => setCartPulse(false), 300);
-  }, []);
+      setCartPulse(true);
+      setTimeout(() => setCartPulse(false), 300);
+    },
+    [],
+  );
 
   const handleQtyChange = useCallback((index: number, value: string) => {
     console.log("🔥 QTY INPUT", { index, value });
@@ -271,7 +403,7 @@ export function usePOSCart() {
     idempotencyKeyRef.current = null;
 
     dispatch({
-      type: 'CHANGE_ITEM_QTY',
+      type: "CHANGE_ITEM_QTY",
       index,
       quantity: value,
       operationId: crypto.randomUUID(),
@@ -280,12 +412,15 @@ export function usePOSCart() {
 
   const handleRemoveItem = useCallback((index: number) => {
     idempotencyKeyRef.current = null;
-    dispatch({ type: 'REMOVE_ITEM', index });
+    dispatch({ type: "REMOVE_ITEM", index });
   }, []);
 
   const cyclePaymentMethod = useCallback(() => {
     idempotencyKeyRef.current = null;
-    const next = PAYMENT_METHODS[(PAYMENT_METHODS.indexOf(paymentMethod) + 1) % PAYMENT_METHODS.length] ?? "Efectivo";
+    const next =
+      PAYMENT_METHODS[
+        (PAYMENT_METHODS.indexOf(paymentMethod) + 1) % PAYMENT_METHODS.length
+      ] ?? "Efectivo";
     setPaymentMethod(next);
     toast.success(`Método: ${next}`, { duration: 1200, icon: "💳" });
   }, [paymentMethod]);
@@ -294,27 +429,32 @@ export function usePOSCart() {
     if (items.length === 0) return;
     if (window.confirm("¿Vaciar todo el carrito?")) {
       idempotencyKeyRef.current = null;
-      dispatch({ type: 'CLEAR_CART' });
+      dispatch({ type: "CLEAR_CART" });
       toast.success("Carrito vaciado", { icon: "🗑️" });
     }
   }, [items.length]);
 
-  const modifyLastItemQty = useCallback((delta: number) => {
-    if (items.length === 0) return;
-    idempotencyKeyRef.current = null;
-    dispatch({ type: 'MODIFY_LAST_ITEM_QTY', delta, operationId: crypto.randomUUID() });
-  }, [items.length]);
+  const modifyLastItemQty = useCallback(
+    (delta: number) => {
+      if (items.length === 0) return;
+      idempotencyKeyRef.current = null;
+      dispatch({
+        type: "MODIFY_LAST_ITEM_QTY",
+        delta,
+        operationId: crypto.randomUUID(),
+      });
+    },
+    [items.length],
+  );
 
   const resetCart = useCallback(() => {
     idempotencyKeyRef.current = null;
-    dispatch({ type: 'RESET_CART' });
+    dispatch({ type: "RESET_CART" });
     setPaymentMethod("Efectivo");
   }, []);
 
   const currentTotal = useMemo(() => {
     return items.reduce((total, item) => {
-
-
       const qty = parseBig(item.quantity);
       const price = parseBig(item.unit_price);
 
@@ -325,12 +465,22 @@ export function usePOSCart() {
   }, [items]);
 
   return {
-    items, error, paymentMethod, cartPulse, currentTotal, idempotencyKeyRef,
+    items,
+    error,
+    paymentMethod,
+    cartPulse,
+    currentTotal,
+    idempotencyKeyRef,
     setPaymentMethod: (method: string) => {
       idempotencyKeyRef.current = null;
       setPaymentMethod(method);
     },
-    handleAddItem, handleQtyChange, handleRemoveItem,
-    cyclePaymentMethod, clearCart, modifyLastItemQty, resetCart,
+    handleAddItem,
+    handleQtyChange,
+    handleRemoveItem,
+    cyclePaymentMethod,
+    clearCart,
+    modifyLastItemQty,
+    resetCart,
   };
 }
