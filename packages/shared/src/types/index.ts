@@ -155,7 +155,8 @@ export type PaymentMethod =
   | 'Pago Móvil'
   | 'Transferencia'
   | 'Zelle'
-  | 'Punto de Venta';
+  | 'Punto de Venta'
+  | 'BioPago';
 
 export interface SaleItem {
   product_id: ProductId;
@@ -358,6 +359,7 @@ export const PAYMENT_METHODS = [
   'Pago Movil',
   'Transferencia',
   'Zelle',
+  'BIOPAGO'
 ] as const;
 
 export const ADJUSTMENT_REASONS_BACKEND = [

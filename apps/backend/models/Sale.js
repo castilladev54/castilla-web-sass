@@ -31,7 +31,7 @@ const saleSchema = new mongoose.Schema({
   payment_method: {
     type: String,
     required: true,
-    enum: ['Efectivo', 'Divisas', 'Tarjeta', 'Pago Movil', 'Transferencia', 'Zelle']
+    enum: ['Efectivo', 'Divisas', 'Tarjeta', 'Pago Movil', 'Transferencia', 'Zelle', 'BIOPAGO']
   },
   exchange_rate: DecimalOptionalConfig,
   status: {

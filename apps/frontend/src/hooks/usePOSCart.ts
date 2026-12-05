@@ -15,9 +15,9 @@ const PAYMENT_METHODS = [
   "Divisas",
   "Tarjeta",
   "Pago Movil",
-  "Bio Pago",
   "Transferencia",
   "Zelle",
+  "BIOPAGO",
 ];
 
 export interface POSCartItem {
@@ -180,7 +180,7 @@ function cartReducer(state: CartState, action: CartAction): CartState {
 
       const item = state.items[index];
       if (!item) return state;
-      
+
       // Permitir estados intermedios durante la edición.
       if (quantity === "" || /^0\.0*$/.test(quantity)) {
         const nextItems = state.items.map((it, i) =>
@@ -236,6 +236,14 @@ function cartReducer(state: CartState, action: CartAction): CartState {
           },
         };
       }
+
+      console.log("🔎 VALIDACIÓN DE STOCK", {
+        producto: item.name,
+        cantidadSolicitada: qty.toString(),
+        stockDisponible: maxStock.toString(),
+        cantidadMayorAlStock: qty.gt(maxStock),
+        diferencia: qty.minus(maxStock).toString(),
+      });
 
       if (qty.gt(maxStock)) {
         return {

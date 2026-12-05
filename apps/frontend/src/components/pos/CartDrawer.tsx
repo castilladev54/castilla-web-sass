@@ -371,7 +371,7 @@ const CartDrawer = ({
                       <option value="Tarjeta">Tarjeta</option>
                       <option value="Pago Movil">Pago Móvil</option>
                       <option value="Transferencia">Transferencia</option>
-                       <option value="Transferencia">Bio Pago</option>
+                       <option value="BIOPAGO">BIOPAGO</option>
                       <option value="Zelle">Zelle</option>
                     </select>
                   </div>

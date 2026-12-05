@@ -304,6 +304,7 @@ export default function GlobalSalesHistory() {
               <option value="Tarjeta">Tarjeta</option>
               <option value="Pago Movil">Pago Móvil</option>
               <option value="Transferencia">Transferencia</option>
+              <option value="BIOPAGO">BIOPAGO</option>
               <option value="Zelle">Zelle</option>
             </select>
           </div>

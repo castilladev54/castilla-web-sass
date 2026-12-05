@@ -9,7 +9,7 @@ import type { SaleDetailDTO, PaymentMethod } from '@inventory/shared';
 import type { FormEvent } from "react";
 import toast from "react-hot-toast";
 
-const PAYMENT_METHODS: PaymentMethod[] = ["Efectivo", "Divisas", "Punto de Venta", "Pago Móvil", "Transferencia", "Zelle"];
+const PAYMENT_METHODS: PaymentMethod[] = ["Efectivo", "Divisas", "Punto de Venta", "Pago Móvil", "Transferencia", "Zelle", "BIOPAGO"];
 
 interface EditSaleModalProps {
   isOpen: boolean;
