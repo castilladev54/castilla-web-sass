@@ -137,7 +137,12 @@ export const closeShift = async (
 
       const salesAggregation = await Sale.aggregate([
         { $match: { shift_id: shift._id, status: 'completed', is_credit_sale: { $ne: true } } },
-        { $group: { _id: null, totalSales: { $sum: '$total_amount' } } },
+        {
+          $group: {
+            _id: '$payment_method',
+            totalSales: { $sum: '$total_amount' },
+          },
+        },
       ]).session(session);
 
       const paymentsAggregation = await CustomerPayment.aggregate([
@@ -191,16 +196,26 @@ export const closeShift = async (
         ? new Big(shift.opening_balance_ves.toString())
         : new Big(0);
 
-      const totalContadoSalesUSD =
-        salesAggregation.length > 0 && salesAggregation[0].totalSales != null
-          ? new Big(salesAggregation[0].totalSales.toString())
-          : new Big(0);
+      let totalContadoSalesUSD = new Big(0);
+      let cashSalesUSD = new Big(0);
+
+      for (const sale of salesAggregation) {
+        const received = new Big(sale.totalSales?.toString() ?? '0');
+
+        // Todas las ventas cuentan en el total de contado.
+        totalContadoSalesUSD = totalContadoSalesUSD.plus(received);
+
+        // Solo el dinero físicamente recibido aumenta la gaveta.
+        if (['Efectivo', 'Divisas'].includes(sale._id)) {
+          cashSalesUSD = cashSalesUSD.plus(received);
+        }
+      }
 
       const totalSalesUSD = totalContadoSalesUSD.plus(paymentsUSD);
 
       // Los abonos electrónicos no aumentan el efectivo físico.
       const expectedBalanceUSD = openingBalanceUSD
-        .plus(totalContadoSalesUSD)
+        .plus(cashSalesUSD)
         .plus(cashPaymentsUSD);
 
       const expectedBalanceVES = openingBalanceVES

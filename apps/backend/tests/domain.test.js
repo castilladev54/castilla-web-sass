@@ -129,12 +129,12 @@ describe('Phase 10: Backend Domain Validation Matrix', () => {
     expect(res.status).toBe(201);
   });
 
-  it.only('unidad 0.25', async () => {
+  it('unidad 0.25', async () => {
     const res = await sendSale(productUnitId, 0.25);
     // expect(res.status).toBe(400);
   });
 
-  it.only('kg 0.25', async () => {
+  it('kg 0.25', async () => {
     const res = await sendSale(productKgId, 0.25);
     // expect(res.status).toBe(201);
   });

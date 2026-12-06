@@ -397,6 +397,24 @@ describe('CashShift & Sales Integration Test Suite', () => {
     expect(saleRes.status).toBe(201);
     expect(saleRes.body.sale.total_amount).toBe('50');
 
+    // Venta electrónica BIOPAGO: cuenta como venta, no como efectivo físico.
+    const bioPagoSaleRes = await request(app)
+      .post('/api/sales')
+      .set({
+        ...authHeaders,
+        'x-branch-id': branchId.toString(),
+        'x-shift-id': shift._id,
+      })
+      .set('x-idempotency-key', crypto.randomUUID())
+      .send({
+        customer_id: null,
+        payment_method: 'BIOPAGO',
+        items: [{ product_id: productId, quantity: '1', unit_price: '0.54' }],
+      });
+
+    expect(bioPagoSaleRes.status).toBe(201);
+    expect(bioPagoSaleRes.body.sale.payment_method).toBe('BIOPAGO');
+
     // 3. Crear abono recibido en VES (1000.00 VES) vinculado al turno
     await CustomerPayment.create({
       sale_id: new mongoose.Types.ObjectId(),
@@ -433,6 +451,8 @@ describe('CashShift & Sales Integration Test Suite', () => {
     expect(closed.expected_balance_ves).toBe('500.00');
     expect(closed.closing_balance_ves).toBe('500.00');
     expect(closed.total_payments_ves).toBe('1000.00');
+    expect(closed.total_sales_usd).toBe('50.54');
+    expect(closed.total_sales_amount).toBe('50.54');
   });
 
   // ─── Test 8: Conciliación multimoneda con abono físico en VES ─────────────
