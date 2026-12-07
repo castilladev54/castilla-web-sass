@@ -6,7 +6,10 @@ import KBD from "../atoms/KBD";
 import ProductCard from "./ProductCard";
 import type { Product } from "@inventory/shared";
 import CartDrawer from "./CartDrawer";
-import type { POSCartItem } from "../../hooks/usePOSCart";
+import {
+  getInitialCartQuantity,
+  type POSCartItem,
+} from "../../hooks/usePOSCart";
 import ProductSearchBar from "../molecules/ProductSearchBar";
 import type { FormEvent, RefObject } from "react";
 import type { Customer, CustomerPayload } from "../../hooks/queries/useCustomerQueries";
@@ -189,7 +192,7 @@ const SalePOSForm = ({
             placeholder="Buscar producto... (F3)"
             onEnter={(term: string) => {
               if (filteredProducts.length > 0 && !term.includes("*")) {
-                onAddItem(filteredProducts[0]!, 1, getBranchStock);
+                onAddItem(filteredProducts[0]!, getInitialCartQuantity(filteredProducts[0]!.unit_type), getBranchStock);
                 onSearch("");
               } else if (term.length >= 2) {
                 let code = term,
@@ -217,7 +220,7 @@ const SalePOSForm = ({
                   product={product}
                   stock={getBranchStock(product)}
                   cartQty={typeof qty === 'string' ? parseFloat(qty) || 0 : qty}
-                  onAdd={(p) => onAddItem(p, 1, getBranchStock)}
+                  onAdd={(p) => onAddItem(p, getInitialCartQuantity(p.unit_type), getBranchStock)}
                   exchangeRate={exchangeRate}
                 />
               );

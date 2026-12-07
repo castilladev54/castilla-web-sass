@@ -59,6 +59,10 @@ export type CartAction =
   | { type: "CLEAR_CART" }
   | { type: "RESET_CART" };
 
+export function getInitialCartQuantity(unitType: UnitType): string {
+  return unitType === "unidad" ? "1" : "0.001";
+}
+
 function parseBig(val: string | number | undefined): Big | null {
   if (val === "" || val == null) return null;
   try {

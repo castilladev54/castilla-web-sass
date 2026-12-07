@@ -7,7 +7,7 @@ import React, {
   useCallback,
 } from "react";
 import { useCreateSale } from "../../hooks/queries/useSaleQueries";
-import { usePOSCart } from "../../hooks/usePOSCart";
+import { getInitialCartQuantity, usePOSCart } from "../../hooks/usePOSCart";
 import { useAllProductsForPOS } from "../../hooks/queries/useProductQueries";
 import { useAuthStore } from "../../store/authStore";
 import { useExchangeRateQuery } from "../../hooks/queries/useExchangeRateQueries";
@@ -16,6 +16,7 @@ import { usePOSKeyboard } from "../../hooks/usePOSKeyboard";
 import SalePOSForm from "./SalePOSForm";
 import POSGuardOverlay from "./POSGuardOverlay";
 import toast from "react-hot-toast";
+import Big from "big.js";
 import { PaymentMethod } from "@inventory/shared";
 import type { Product } from "@inventory/shared";
 import {
@@ -188,13 +189,14 @@ export default function PosForm({
     clearCart,
     modifyLastItemQty,
     handleBarcodeScan: async (code: string) => {
-      const qty = 1;
+
       const local = posProducts.find(
         (p) => p.barcode === code || p._id === code,
       );
       if (local) {
+        const qty = getInitialCartQuantity(local.unit_type);
         handleAddItem(local, qty, getBranchStock);
-        toast.success(`Añadido: ${qty}x ${local.name}`);
+        toast.success(`Añadido: ${qty} ${local.unit_type} de ${local.name}`);
         setSearchTerm("");
         return;
       }
@@ -215,6 +217,22 @@ export default function PosForm({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (items.length === 0) return toast.error("Agrega al menos un artículo");
+
+    const invalidItem = items.find((item) => {
+      try {
+        const quantity = new Big(item.quantity);
+        return (
+          !quantity.gt(0) ||
+          ((item.unit_type || "unidad") === "unidad" && !quantity.mod(1).eq(0))
+        );
+      } catch {
+        return true;
+      }
+    });
+
+    if (invalidItem) {
+      return toast.error(`Cantidad inválida para ${invalidItem.name}`);
+    }
 
     if (saleStatus === 'pending' && !selectedCustomerId) {
       return toast.error("Para registrar una venta a crédito o pendiente debes seleccionar un cliente");
