@@ -238,3 +238,57 @@ export const deleteEmployee = async (req, res) => {
     res.status(500).json({ success: false, message: error.message });
   }
 };
+
+/**
+ * Actualiza el porcentaje de comisión de un empleado.
+ * Exclusivo para el propietario del negocio.
+ */
+export const updateEmployeeCommission = async (req, res) => {
+  try {
+    // Defensa adicional: ADMIN y EMPLOYEE nunca pueden modificar comisiones.
+    if (req.userRole !== ROLES.TENANT_OWNER) {
+      return res.status(403).json({
+        success: false,
+        message: 'Solo el dueño del negocio puede modificar las comisiones.',
+      });
+    }
+
+    const { id } = req.params;
+    const { commission_percentage } = req.body;
+
+    const employee = await User.findOne({
+      _id: id,
+      owner_id: req.businessOwnerId,
+      role: ROLES.EMPLOYEE,
+    });
+
+    if (!employee) {
+      return res.status(404).json({
+        success: false,
+        message: 'Empleado no encontrado o no pertenece a este negocio.',
+      });
+    }
+
+    // DecimalConfig convierte el string a Decimal128 sin pasar por Number.
+    employee.commission_percentage = commission_percentage;
+
+    await employee.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Comisión del empleado actualizada.',
+      employee: {
+        _id: employee._id,
+        name: employee.name,
+        commission_percentage: employee.commission_percentage.toString(),
+      },
+    });
+  } catch (error) {
+    console.error('Error updating employee commission:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Error interno al actualizar la comisión.',
+    });
+  }
+};
