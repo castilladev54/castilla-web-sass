@@ -623,7 +623,6 @@ export const cancelSaleProcess = async (
   }
 
   sale.status = "cancelled";
-  sale.total_amount = "0" as any;
   await sale.save({ session });
 
   return sale;

@@ -1,0 +1,38 @@
+Arquitectura que propongo
+Componente	Responsabilidad
+User	Porcentaje actual del empleado.
+Sale	Porcentaje congelado al crear la venta.
+Commission	Cada comisión generada, con empleado, propietario, importe y origen.
+sale.service.ts	Registrar comisión de ventas completadas.
+customerPayment.service.ts	Registrar comisión por cada abono aplicado.
+StaffManager.tsx	Configurar y editar el porcentaje.
+
+Una regla que no debemos pasar por alto: el modelo Commission debe impedir duplicados mediante un índice único por propietario y origen. Para una venta, el origen será la venta; para un abono, será el pago. Así protegemos la trazabilidad incluso ante reintentos.
+
+Campo	Propósito
+business_owner_id	Aislamiento por negocio
+employee_id	Empleado beneficiario
+sale_id	Venta de origen
+source_type	SALE o CUSTOMER_PAYMENT
+source_id	ID de la venta o abono
+base_amount_usd	Importe sobre el que se calcula
+commission_percentage	Porcentaje aplicado
+commission_amount_usd	Comisión calculada
+createdAt	Fecha de registro
+
+Índice único: { business_owner_id, source_type, source_id }.
+
+Esto impide registrar dos veces la comisión de una misma fuente dentro de un negocio.
+
+Importante: no incluiría todavía estados de pago, liquidaciones ni descuentos de comisiones. Eso sería otro flujo financiero y no debemos mezclarlo con el cálculo inicial.
+
+Mas deuda tecnica 
+Ya tenemos identificada la primera falla de seguridad y una inconsistencia de aislamiento multiempresa.
+1. Problemas encontrados
+Ubicación	Problema	Consecuencia
+updateEmployeePermissions	Solo verifica owner_id, no el rol del solicitante	Un empleado con staff_management podría modificar empleados de su negocio.
+updateEmployeePermissions	No filtra role: ROLES.EMPLOYEE	Podría encontrar y modificar otro tipo de usuario.
+createEmployee	Asigna owner_id: req.userId	Hay que verificar el comportamiento cuando el solicitante es ADMIN; no debemos asumir que su ID es el propietario del tenant.
+getEmployees	Usa req.userId como propietario	Debemos comprobar que coincida con el contexto multiempresa resuelto por el middleware.
+
+La decisión de diseño es que tener permiso para gestionar empleados no equivale a tener autoridad para configurar sus comisiones. Esa configuración debe quedar reservada al propietario del negocio o al administrador autorizado.
