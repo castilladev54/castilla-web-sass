@@ -630,7 +630,7 @@ export const updateSale = async (
 ): Promise<void> => {
   try {
     const { id } = req.params;
-    const { items, payment_method, status } = req.body;
+    const { items, payment_method } = req.body;
 
     // Solo dueños pueden editar
     if (req.userRole === "employee") {
@@ -648,7 +648,7 @@ export const updateSale = async (
       updateSaleProcess(
         id as string,
         ownerId,
-        { items, payment_method, status },
+        { items, payment_method },
         session,
       ),
     );
@@ -678,7 +678,8 @@ export const updateSale = async (
     if (error.message.includes("encontrada")) status = 404;
     else if (
       error.message.includes("insuficiente") ||
-      error.message.includes("anulada")
+      error.message.includes("anulada") ||
+      error.message.includes("abonos registrados")
     )
       status = 400;
     res.status(status).json({ success: false, message: error.message });

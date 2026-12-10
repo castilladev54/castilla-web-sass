@@ -355,52 +355,119 @@ export const fetchSaleById = async (
 export interface UpdateSaleInput {
   items?: SaleItemInput[];
   payment_method?: PaymentMethod;
-  status?: "pending" | "completed" | "cancelled";
 }
 
 /**
- * Servicio Transaccional para Editar una Venta.
+ * Edita una venta dentro de una transacción.
  *
- * Estrategia de stock sobre Inventory (dentro de una sola transacción ACID):
- *   1. Restaurar el stock de los ítems ORIGINALES en Inventory.
- *   2. Validar disponibilidad y descontar el stock de los NUEVOS ítems.
- *   3. Reemplazar los SaleDetail y actualizar la venta.
+ * - Bloquea la venta por tenant antes de consultar abonos.
+ * - No permite cambios financieros si existen abonos.
+ * - No permite modificar el estado desde este proceso.
+ * - Una solicitud sin cambios reales no modifica detalles ni inventario.
  */
 export const updateSaleProcess = async (
   saleId: string,
   ownerId: BusinessOwnerId,
-  { items, payment_method, status }: UpdateSaleInput,
+  { items, payment_method }: UpdateSaleInput,
   session: mongoose.ClientSession,
 ) => {
+  // 1. Bloquear la venta dentro de la transacción y verificar tenant.
+  const lockResult = await Sale.updateOne(
+    {
+      _id: saleId,
+      business_owner_id: ownerId,
+    },
+    { $inc: { __v: 1 } },
+    { session },
+  );
+
+  if (lockResult.matchedCount !== 1) {
+    throw new Error("Venta no encontrada o no pertenece a tu negocio.");
+  }
+
+  // Leer la venta después de adquirir el bloqueo.
   const sale = await Sale.findOne({
     _id: saleId,
     business_owner_id: ownerId,
   }).session(session);
-  if (!sale)
+
+  if (!sale) {
     throw new Error("Venta no encontrada o no pertenece a tu negocio.");
-  if (sale.status === "cancelled")
+  }
+
+  if (sale.status === "cancelled") {
     throw new Error("No se puede editar una venta anulada.");
+  }
 
-  // La sucursal de una venta es inmutable.
-  const effectiveBranchId = sale.branch_id as BranchId;
-
-  // Validar que la sucursal de destino existe y pertenece al negocio
-  const branch = await Branch.findOne({
-    _id: effectiveBranchId,
-    owner_id: ownerId,
+  // 2. Comparar los artículos actuales con los recibidos.
+  const originalDetails = await SaleDetail.find({
+    sale_id: sale._id,
   }).session(session);
 
-  if (!branch) {
+  const normalizeItems = (
+    values: Array<{
+      product_id: unknown;
+      quantity: string | { toString(): string };
+      unit_price: string | { toString(): string };
+    }>,
+  ) =>
+    values
+      .map((item) => ({
+        product_id: String(item.product_id),
+        quantity: Big(item.quantity.toString()).toString(),
+        unit_price: Big(item.unit_price.toString()).toString(),
+      }))
+      .sort((a, b) =>
+        `${a.product_id}:${a.quantity}:${a.unit_price}`.localeCompare(
+          `${b.product_id}:${b.quantity}:${b.unit_price}`,
+        ),
+      );
+
+  const itemsChanged =
+    items !== undefined &&
+    JSON.stringify(normalizeItems(items)) !==
+      JSON.stringify(normalizeItems(originalDetails));
+
+  const normalizedPaymentMethod =
+    payment_method === "Pago Móvil" ? "Pago Movil" : payment_method;
+
+  const paymentMethodChanged =
+    normalizedPaymentMethod !== undefined &&
+    normalizedPaymentMethod !== sale.payment_method;
+
+  // 3. Consultar abonos después del bloqueo y dentro de la transacción.
+  const existingPayment = await CustomerPayment.exists({
+    sale_id: sale._id,
+    business_owner_id: ownerId,
+  }).session(session);
+
+  if (existingPayment && (itemsChanged || paymentMethodChanged)) {
     throw new Error(
-      "La sucursal de destino no existe o no pertenece a tu negocio.",
+      "No se pueden modificar los productos, cantidades, precios ni método de pago de una venta que tiene abonos registrados.",
     );
   }
 
-  if (items && items.length > 0) {
-    // 1. Restaurar stock original en Inventory (usando upsert por seguridad si el registro fue borrado)
-    const originalDetails = await SaleDetail.find({
-      sale_id: saleId,
+  // 4. Idempotencia: no guardar ni modificar inventario si nada cambió.
+  if (!itemsChanged && !paymentMethodChanged) {
+    return sale;
+  }
+
+  // 5. Si cambiaron los artículos, actualizar inventario y detalles.
+  if (itemsChanged && items) {
+    const effectiveBranchId = sale.branch_id as BranchId;
+
+    const branch = await Branch.findOne({
+      _id: effectiveBranchId,
+      owner_id: ownerId,
     }).session(session);
+
+    if (!branch) {
+      throw new Error(
+        "La sucursal de destino no existe o no pertenece a tu negocio.",
+      );
+    }
+
+    // Restaurar las cantidades originales.
     for (const detail of originalDetails) {
       await Inventory.findOneAndUpdate(
         {
@@ -413,77 +480,85 @@ export const updateSaleProcess = async (
       );
     }
 
-    // 2. Verificar existencia de los NUEVOS productos y computar total
-    const newProductIds = items.map((i) => i.product_id);
+    // Validar productos y calcular el nuevo total.
+    const newProductIds = items.map((item) => item.product_id);
+
     const products = await Product.find({
       _id: { $in: newProductIds },
       user: ownerId,
     })
       .populate("category", "max_debt_limit")
       .session(session);
-    const productsMap = new Map(products.map((p) => [p._id.toString(), p]));
 
-    let newTotal = "0";
+    const productsMap = new Map(
+      products.map((product) => [product._id.toString(), product]),
+    );
+
+    let newTotal = Big("0");
+
     for (const item of items) {
       const product = productsMap.get(item.product_id.toString());
-      if (!product)
+
+      if (!product) {
         throw new Error(
           `Producto con ID ${item.product_id} no encontrado o no te pertenece.`,
         );
+      }
 
-      // Fase 8: Backend Domain Validation
-      const qty = Big(item.quantity);
+      const quantity = Big(item.quantity);
 
-      console.log("🔥 SALE DOMAIN VALIDATION", {
-        productId: item.product_id,
-        quantity: item.quantity,
-        unitType: product.unit_type,
-      });
-
-      if (qty.lte(0)) {
+      if (quantity.lte(0)) {
         throw new Error(
           `La cantidad para el producto ${product.name} debe ser mayor a cero.`,
         );
       }
-      if (product.unit_type === "unidad") {
-        if (!qty.eq(qty.round(0, 0))) {
-          throw new Error(
-            `El producto ${product.name} se vende por unidades y no acepta decimales.`,
-          );
-        }
+
+      if (
+        product.unit_type === "unidad" &&
+        !quantity.eq(quantity.round(0, 0))
+      ) {
+        throw new Error(
+          `El producto ${product.name} se vende por unidades y no acepta decimales.`,
+        );
       }
 
-      const lineTotal = qty.times(Big(item.unit_price));
-      newTotal = Big(newTotal).plus(lineTotal).toString();
+      newTotal = newTotal.plus(
+        quantity.times(Big(item.unit_price)),
+      );
     }
 
-    // 3. Decrementar stock en Inventory — mutación atómica con filtro $gte.
+    // Mantener la regla existente: se permite inventario negativo.
+    const allowNegativeStock = true;
+
     for (const item of items) {
       const product = productsMap.get(item.product_id.toString())!;
-      const qtyDecimal = mongoose.Types.Decimal128.fromString(item.quantity);
-      const negQtyDecimal = mongoose.Types.Decimal128.fromString(
-        Big(item.quantity).times(-1).toString(),
-      );
 
-      // TODO: Ajustar según tu regla de dominio real
-      const allowNegativeStock = true;
+      const quantityDecimal =
+        mongoose.Types.Decimal128.fromString(item.quantity);
 
-      const preInventory = await Inventory.findOne({
+      const negativeQuantity =
+        mongoose.Types.Decimal128.fromString(
+          Big(item.quantity).times(-1).toString(),
+        );
+
+      const previousInventory = await Inventory.findOne({
         branch_id: effectiveBranchId,
         product_id: item.product_id,
         owner_id: ownerId,
       }).session(session);
+
       const previousQuantity =
-        preInventory?.quantity ?? mongoose.Types.Decimal128.fromString("0");
+        previousInventory?.quantity ??
+        mongoose.Types.Decimal128.fromString("0");
 
       let result = await Inventory.findOneAndUpdate(
         {
           branch_id: effectiveBranchId,
           product_id: item.product_id,
           owner_id: ownerId,
-          quantity: { $gte: qtyDecimal },
+          quantity: { $gte: quantityDecimal },
         },
-        { $inc: { quantity: negQtyDecimal } },
+        { $inc: { quantity: negativeQuantity } },
         { session, returnDocument: "after" },
       );
 
@@ -495,19 +570,16 @@ export const updateSaleProcess = async (
           );
         }
 
-        // Stock insuficiente, pero se permiten cantidades negativas.
-        // IMPORTANTE: no usar upsert.
         result = await Inventory.findOneAndUpdate(
           {
             branch_id: effectiveBranchId,
             product_id: item.product_id,
             owner_id: ownerId,
           },
-          { $inc: { quantity: negQtyDecimal } },
+          { $inc: { quantity: negativeQuantity } },
           { session, returnDocument: "after" },
         );
 
-        // No existe Inventory para ese producto/sucursal.
         if (!result) {
           throw new InsufficientStockError(
             product.name,
@@ -516,11 +588,6 @@ export const updateSaleProcess = async (
         }
       }
 
-      if (!result)
-        throw new Error(
-          "Error al actualizar inventario en la edición de venta",
-        );
-      // Registrar movimiento de stock (event sourcing)
       await StockMovement.create(
         [
           {
@@ -529,7 +596,7 @@ export const updateSaleProcess = async (
             branch_id: effectiveBranchId,
             owner_id: ownerId,
             type: StockMovementType.SALE,
-            quantity_change: negQtyDecimal,
+            quantity_change: negativeQuantity,
             previous_quantity: previousQuantity,
             new_quantity: result.quantity,
             reference_id: undefined,
@@ -540,35 +607,38 @@ export const updateSaleProcess = async (
       );
     }
 
-    // 4. Reemplazar SaleDetail
-    await SaleDetail.deleteMany({ sale_id: saleId }, { session });
+    // Reemplazar detalles únicamente cuando cambiaron realmente.
+    await SaleDetail.deleteMany(
+      { sale_id: sale._id },
+      { session },
+    );
+
     for (const item of items) {
-      const detail = new SaleDetail({
-        sale_id: saleId,
-        product_id: item.product_id,
-        quantity: item.quantity,
-        unit_price: item.unit_price,
-      });
-      await detail.save({ session });
+      await SaleDetail.create(
+        [
+          {
+            sale_id: sale._id,
+            product_id: item.product_id,
+            quantity: item.quantity,
+            unit_price: item.unit_price,
+          },
+        ],
+        { session },
+      );
     }
 
-    sale.total_amount = newTotal as any;
+    sale.total_amount = newTotal.toString() as any;
   }
 
-  if (payment_method !== undefined) {
-    sale.payment_method = (
-      payment_method === "Pago Móvil" ? "Pago Movil" : payment_method
-    ) as any;
-  }
-
-  if (status !== undefined) {
-    sale.status = status;
+  if (paymentMethodChanged && normalizedPaymentMethod) {
+    sale.payment_method = normalizedPaymentMethod as any;
   }
 
   await sale.save({ session });
 
   return sale;
 };
+
 
 // ─── Anular Venta ─────────────────────────────────────────────────────────────
 

@@ -211,13 +211,11 @@ export const createSaleBodySchema = z.object({
 export type CreateSaleDTO = z.infer<typeof createSaleBodySchema>;
 
 export const updateSaleBodySchema = z.object({
-  total_amount: numericString.optional(),
   payment_method: z
     .enum(['Efectivo', 'Divisas', 'Tarjeta', 'Pago Movil', 'Transferencia', 'BIOPAGO', 'Zelle'] as const)
     .optional(),
-  status: z.enum(['pending', 'completed', 'cancelled', 'Anulada'] as const).optional(),
   items: z.array(saleItemSchema).min(1, 'At least one product item is required').optional(),
-});
+}).strict();
 export type UpdateSaleDTO = z.infer<typeof updateSaleBodySchema>;
 
 // ─── COMPRAS ────────────────────────────────────────────────────────────────
