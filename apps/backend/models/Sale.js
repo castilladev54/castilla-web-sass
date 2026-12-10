@@ -22,6 +22,7 @@ const saleSchema = new mongoose.Schema({
     ref: 'User',
     default: null
   },
+  commission_percentage_snapshot: DecimalOptionalConfig,
   branch_id: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Branch',

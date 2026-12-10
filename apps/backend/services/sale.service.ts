@@ -8,6 +8,7 @@ import { StockMovement, StockMovementType } from "../models/StockMovement.js";
 import { Branch } from "../models/Branch.js";
 import { Customer } from "../models/Customer.js";
 import { CustomerPayment } from "../models/CustomerPayment.js";
+import { User, ROLES } from "../models/User.js";
 import {
   BusinessOwnerId,
   ActorId,
@@ -68,6 +69,61 @@ export const createSaleProcess = async (
 
   if (!branch) {
     throw new Error("La sucursal de venta no existe o se encuentra inactiva.");
+  }
+
+    // 0.1 Validar al operador y congelar su porcentaje de comisión.
+  // El propietario no genera comisión. Solo se permiten propietarios y empleados.
+  let commissionPercentageSnapshot = "0.00";
+
+  if (String(soldBy) === String(businessOwnerId)) {
+    const owner = await User.findOne({
+      _id: businessOwnerId,
+      role: ROLES.TENANT_OWNER,
+    })
+      .select("_id")
+      .session(session);
+
+    if (!owner) {
+      throw new Error("El propietario que registra la venta no es válido.");
+    }
+  } else {
+    const employee = await User.findOne({
+      _id: soldBy,
+      role: ROLES.EMPLOYEE,
+      owner_id: businessOwnerId,
+    })
+      .select("_id commission_percentage")
+      .session(session);
+
+    if (!employee) {
+      throw new Error(
+        "El operador no es un empleado autorizado de este negocio.",
+      );
+    }
+
+    const percentageValue = employee.commission_percentage?.toString();
+
+    if (!percentageValue) {
+      throw new Error("El porcentaje de comisión del empleado no es válido.");
+    }
+
+    let percentage: Big;
+
+    try {
+      percentage = Big(percentageValue);
+    } catch {
+      throw new Error("El porcentaje de comisión del empleado no es válido.");
+    }
+
+    if (
+      percentage.lt(0) ||
+      percentage.gt(100) ||
+      !percentage.eq(percentage.round(2))
+    ) {
+      throw new Error("El porcentaje de comisión del empleado no es válido.");
+    }
+
+    commissionPercentageSnapshot = percentage.toString();
   }
 
   // 0.5 Validar que el cliente pertenece al negocio y está activo (si se provee)
@@ -217,6 +273,7 @@ export const createSaleProcess = async (
     business_owner_id: businessOwnerId,
     customer_id: customerId ?? null,
     sold_by: soldBy,
+    commission_percentage_snapshot: commissionPercentageSnapshot,
     branch_id: branchId,
     total_amount,
     payment_method: (payment_method === "Pago Móvil"

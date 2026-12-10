@@ -36,3 +36,58 @@ createEmployee	Asigna owner_id: req.userId	Hay que verificar el comportamiento c
 getEmployees	Usa req.userId como propietario	Debemos comprobar que coincida con el contexto multiempresa resuelto por el middleware.
 
 La decisión de diseño es que tener permiso para gestionar empleados no equivale a tener autoridad para configurar sus comisiones. Esa configuración debe quedar reservada al propietario del negocio o al administrador autorizado.
+
+Te recomiendo que una venta a crédito solo pase de pending a completed cuando el servicio de abonos confirme que el saldo pendiente llegó exactamente a cero.
+
+No permitiría que updateSaleProcess() realice esa transición manualmente.
+1. Separar las responsabilidades
+Cada operación debe tener una única responsabilidad:
+Operación	Responsable	Comportamiento
+Crear venta de contado	createSaleProcess()	Registra la venta y su comisión, si corresponde.
+Crear venta a crédito	createSaleProcess()	Registra la deuda, sin generar comisión todavía.
+Registrar abono	registerCustomerPayment()	Registra el pago y genera la comisión correspondiente.
+Completar crédito	registerCustomerPayment()	Cambia a completed cuando el saldo llega a cero.
+Anular venta	cancelSaleProcess()	Restaura inventario y registra compensaciones cuando corresponda.
+Editar venta	updateSaleProcess()	Modifica los datos permitidos sin saltarse las reglas anteriores.
+
+2. ¿Por qué recomiendo esto?
+Integridad financiera.
+
+Imagina esta operación:
+- Venta a crédito: $100.
+- Primer abono: $30.
+- Segundo abono: $20.
+- Saldo pendiente: $50.
+El empleado debe recibir comisión sobre los $50 efectivamente cobrados, no sobre los $100 originales.
+
+Si permitimos cambiar manualmente el estado a completed, podríamos terminar con una venta marcada como pagada que todavía tiene deuda.
+
+Eso afecta:
+- Cuentas por cobrar.
+- Reportes de ventas cobradas.
+- Comisiones de empleados.
+- Conciliación de caja.
+- Historial financiero.
+Trazabilidad.
+
+El historial debe permitir reconstruir cuánto cobró cada empleado y por qué recibió cada comisión. Un cambio manual de estado no representa un movimiento de dinero.
+3. Qué haría con la edición de ventas
+No eliminaría la posibilidad de editar ventas completadas, porque ya decidiste conservar esa funcionalidad. Pero establecería límites:
+- Venta de contado completada sin modificaciones financieras pendientes: se puede editar y generar compensaciones de comisión cuando corresponda.
+- Venta a crédito sin abonos: se puede editar bajo validaciones estrictas.
+- Venta a crédito con abonos: bloquearía la edición de productos, cantidades y total. Modificar una deuda parcialmente pagada requiere una operación financiera específica, no una edición ordinaria.
+- Venta cancelada: nunca se puede editar.
+- El estado cancelled solo puede establecerse mediante cancelSaleProcess().
+- El estado completed de una venta a crédito solo puede establecerse mediante registerCustomerPayment().
+4. Orden de implementación que recomiendo
+1. Congelar en Sale la identidad del empleado y su porcentaje de comisión.
+2. Restringir las transiciones de estado en updateSaleProcess().
+3. Integrar CASH_SALE en la creación de ventas de contado.
+4. Integrar CREDIT_PAYMENT en el registro de abonos.
+5. Integrar CANCELLATION en la anulación de ventas de contado.
+6. Diseñar los movimientos compensatorios para ediciones de ventas completadas. No reutilizar CANCELLATION para representar ajustes: son conceptos distintos.
+Una advertencia importante: el modelo actual de CommissionMovement no contempla todavía un tipo de ajuste por edición. No debemos improvisar usando el movimiento de anulación para compensar diferencias.
+
+Mi recomendación es mantener estas reglas como invariantes del dominio, no como restricciones exclusivas del frontend. El backend debe impedir cualquier transición inválida, aunque alguien invoque directamente la API.
+
+Así evitamos que una modificación de pantalla o una petición manipulada comprometa las cuentas y las comisiones.

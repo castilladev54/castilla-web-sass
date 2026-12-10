@@ -84,9 +84,23 @@ beforeAll(async () => {
   const mongoUri = mongoReplSet.getUri();
   if (mongoose.connection.readyState !== 0) await mongoose.disconnect();
   await mongoose.connect(mongoUri);
+  await Promise.all([
+  User.init(),
+  Category.init(),
+  Product.init(),
+  Sale.init(),
+  SaleDetail.init(),
+  Purchase.init(),
+  PurchaseDetail.init(),
+  StockMovement.init(),
+  Branch.init(),
+  Inventory.init(),
+  CashShift.init(),
+  Customer.init(),
+]);
   const lockTimeoutResult = await mongoose.connection.db.admin().command({
     setParameter: 1,
-    maxTransactionLockRequestTimeoutMillis: 100,
+    maxTransactionLockRequestTimeoutMillis: 5000,
   });
 
   console.log("MongoDB lock timeout actualizado:", lockTimeoutResult);
@@ -96,7 +110,7 @@ beforeAll(async () => {
     email: `services_unit_${Date.now()}@test.com`,
     password: "hashed_irrelevant",
     name: "Service Tester",
-    role: "admin",
+    role: "TENANT_OWNER",
   });
   userId = user._id;
 
@@ -136,11 +150,7 @@ afterEach(async () => {
   await PurchaseDetail.deleteMany({});
   await StockMovement.deleteMany({});
   await Inventory.deleteMany({});
-  await mongoose.connection
-    .collection("products")
-    .drop()
-    .catch(() => { });
-  vi.clearAllMocks();
+  await Product.deleteMany({});
 });
 
 let _productCounter = 0;
@@ -168,7 +178,11 @@ const createProduct = async (stock = 20, extra = {}) => {
   return product;
 };
 
-const executeSale = async (items, paymentMethod) => {
+const executeSale = async (
+  items,
+  paymentMethod,
+  sellerId = userId,
+) => {
   const session = await mongoose.startSession();
 
   try {
@@ -176,7 +190,7 @@ const executeSale = async (items, paymentMethod) => {
 
     const sale = await createSaleProcess(
       userId,
-      userId,
+      sellerId,
       branchId,
       items,
       paymentMethod,
@@ -326,6 +340,117 @@ describe("sale.service — createSaleProcess()", () => {
     ).rejects.toThrow("no encontrado");
 
     // Sin datos huérfanos
+    expect(await Sale.countDocuments()).toBe(0);
+    expect(await SaleDetail.countDocuments()).toBe(0);
+  });
+    it("guarda snapshot 0.00 cuando el propietario registra la venta", async () => {
+    const product = await createProduct(10);
+
+    const sale = await executeSale(
+      [{ product_id: product._id.toString(), quantity: "1", unit_price: "100" }],
+      "Efectivo",
+    );
+
+    const persistedSale = await Sale.findById(sale._id);
+
+    expect(persistedSale.commission_percentage_snapshot.toString()).toBe("0");
+  });
+
+  it("congela el porcentaje del empleado en la venta", async () => {
+    const employee = await User.create({
+      email: `employee_commission_${Date.now()}@test.com`,
+      password: "hashed_irrelevant",
+      name: "Employee Commission Test",
+      role: "employee",
+      owner_id: userId,
+      commission_percentage: "2.50",
+    });
+
+    const product = await createProduct(10);
+
+    const sale = await executeSale(
+      [{ product_id: product._id.toString(), quantity: "1", unit_price: "100" }],
+      "Efectivo",
+      employee._id,
+    );
+
+    // Comprobar persistencia real, no solo el documento en memoria.
+    const persistedSale = await Sale.findById(sale._id);
+
+    expect(persistedSale.commission_percentage_snapshot.toString()).toBe("2.5");
+
+    // Cambiar el porcentaje actual del empleado no debe modificar la venta.
+    employee.commission_percentage = "5.00";
+    await employee.save();
+
+    const saleAfterEmployeeUpdate = await Sale.findById(sale._id);
+
+    expect(
+      saleAfterEmployeeUpdate.commission_percentage_snapshot.toString(),
+    ).toBe("2.5");
+  });
+
+  it("rechaza un ADMIN y no modifica el inventario", async () => {
+    const admin = await User.create({
+      email: `admin_sale_${Date.now()}@test.com`,
+      password: "hashed_irrelevant",
+      name: "Platform Admin",
+      role: "admin",
+    });
+
+    const product = await createProduct(10);
+
+    await expect(
+      executeSale(
+        [{ product_id: product._id.toString(), quantity: "2", unit_price: "100" }],
+        "Efectivo",
+        admin._id,
+      ),
+    ).rejects.toThrow("operador no es un empleado autorizado");
+
+    const inventory = await Inventory.findOne({
+      product_id: product._id,
+      branch_id: branchId,
+    });
+
+    expect(inventory.quantity.toString()).toBe("10");
+    expect(await Sale.countDocuments()).toBe(0);
+    expect(await SaleDetail.countDocuments()).toBe(0);
+  });
+
+  it("rechaza un empleado perteneciente a otro negocio", async () => {
+    const anotherOwner = await User.create({
+      email: `another_owner_${Date.now()}@test.com`,
+      password: "hashed_irrelevant",
+      name: "Another Business Owner",
+      role: "TENANT_OWNER",
+    });
+
+    const foreignEmployee = await User.create({
+      email: `foreign_employee_${Date.now()}@test.com`,
+      password: "hashed_irrelevant",
+      name: "Foreign Employee",
+      role: "employee",
+      owner_id: anotherOwner._id,
+      commission_percentage: "3.00",
+    });
+
+    const product = await createProduct(10);
+
+    await expect(
+      executeSale(
+        [{ product_id: product._id.toString(), quantity: "2", unit_price: "100" }],
+        "Efectivo",
+        foreignEmployee._id,
+      ),
+    ).rejects.toThrow("operador no es un empleado autorizado");
+
+    const inventory = await Inventory.findOne({
+      product_id: product._id,
+      branch_id: branchId,
+    });
+
+    expect(inventory.quantity.toString()).toBe("10");
     expect(await Sale.countDocuments()).toBe(0);
     expect(await SaleDetail.countDocuments()).toBe(0);
   });
