@@ -45,9 +45,7 @@ export interface CreateSalePayload {
 }
 
 export interface UpdateSalePayload {
-  total_amount?: string;
   payment_method?: PaymentMethod;
-  status?: 'pending' | 'completed' | 'cancelled' | 'Anulada';
   items?: SaleItemPayload[];
 }
 
