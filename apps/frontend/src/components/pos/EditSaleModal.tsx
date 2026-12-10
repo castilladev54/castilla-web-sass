@@ -67,7 +67,6 @@ const EditSaleModal = ({ isOpen, onClose, sale, onSave }: EditSaleModalProps) =>
     e.preventDefault();
     
     const payload = {
-      total_amount: String(computedTotal),
       payment_method: paymentMethod,
       items: items.map((i) => ({
         product_id: i.product_id as any,
