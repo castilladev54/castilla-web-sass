@@ -1,25 +1,26 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Save } from "lucide-react";
 import Button from "../atoms/Button";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useUpdateSale, saleKeys } from "../../hooks/queries/useSaleQueries";
-import { useAuthStore } from "../../store/authStore";
-import type { SaleDetailDTO, PaymentMethod } from '@inventory/shared';
+import { useUpdateSale } from "../../hooks/queries/useSaleQueries";
+import {
+  PAYMENT_METHODS,
+  type SaleDetailDTO,
+  type PaymentMethod,
+  type ProductId,
+} from "@inventory/shared";
 import type { FormEvent } from "react";
 import toast from "react-hot-toast";
-
-const PAYMENT_METHODS: PaymentMethod[] = ["Efectivo", "Divisas", "Punto de Venta", "Pago Móvil", "Transferencia", "Zelle", "BIOPAGO"];
 
 interface EditSaleModalProps {
   isOpen: boolean;
   onClose: () => void;
   sale: SaleDetailDTO;
-  onSave: (updatedSale: SaleDetailDTO) => void;
+  onSave: () => void;
 }
 
 interface EditableSaleItem {
-  product_id: string;
+  product_id: ProductId | null;
   name: string;
   quantity: number | string;
   unit_price: number;
@@ -27,26 +28,21 @@ interface EditableSaleItem {
 }
 
 const EditSaleModal = ({ isOpen, onClose, sale, onSave }: EditSaleModalProps) => {
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("Efectivo");
-  const [items, setItems] = useState<EditableSaleItem[]>([]);
-  
-  const queryClient = useQueryClient();
   const updateSaleMutation = useUpdateSale();
 
-  useEffect(() => {
-    if (sale) {
-      setPaymentMethod(sale.payment_method || "Efectivo");
-      setItems(
-        sale.items?.map((i: any) => ({
-          product_id: (i.product_id?._id || i.product_id || "") as string,
-          name: i.product_id?.name || "Producto desconocido",
-          quantity: Number(i.quantity) || 0,
-          unit_price: Number(i.unit_price) || 0,
-          unit_type: i.product_id?.unit_type || "unidad",
-        })) || []
-      );
-    }
-  }, [sale]);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
+    () => sale.payment_method || "Efectivo"
+  );
+
+  const [items, setItems] = useState<EditableSaleItem[]>(() =>
+    sale.items.map((i) => ({
+      product_id: i.product_id?._id ?? null,
+      name: i.product_id?.name ?? "Producto desconocido",
+      quantity: Number(i.quantity) || 0,
+      unit_price: Number(i.unit_price) || 0,
+      unit_type: i.product_id?.unit_type ?? "unidad",
+    }))
+  );
 
   const computedTotal = items.reduce(
     (sum, item) => sum + Number(item.quantity) * Number(item.unit_price),
@@ -56,35 +52,40 @@ const EditSaleModal = ({ isOpen, onClose, sale, onSave }: EditSaleModalProps) =>
   const handleQtyChange = (idx: number, newQty: string) => {
     const val = parseFloat(newQty);
     if (val < 0) return;
-    const newItems = [...items];
-    const item = newItems[idx];
-    if (!item) return;
-    item.quantity = newQty; // keep string/number representation while typing
-    setItems(newItems);
+    setItems((prev) =>
+      prev.map((item, index) =>
+        index === idx ? { ...item, quantity: newQty } : item
+      )
+    );
   };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    
+
+    const itemsWithoutProduct = items.some((item) => !item.product_id);
+    if (itemsWithoutProduct) {
+      toast.error("No se puede actualizar: hay productos sin identificador válido.");
+      return;
+    }
+
+    const validItems = items.filter(
+      (item): item is EditableSaleItem & { product_id: ProductId } =>
+        item.product_id !== null
+    );
     const payload = {
       payment_method: paymentMethod,
-      items: items.map((i) => ({
-        product_id: i.product_id as any,
-        quantity: String(Number(i.quantity) || 0),
-        unit_price: String(Number(i.unit_price) || 0),
+      items: validItems.map((item) => ({
+        product_id: item.product_id,
+        quantity: String(Number(item.quantity) || 0),
+        unit_price: String(Number(item.unit_price) || 0),
       })),
     };
 
     updateSaleMutation.mutate(
       { id: sale._id, data: payload },
       {
-        onSuccess: async (data) => {
-          // Fuerza a limpiar la caché de ['products'] y ['sales'] de manera global
-          await Promise.all([
-            queryClient.invalidateQueries({ queryKey: ["products"] }),
-            queryClient.invalidateQueries({ queryKey: ["sales"] }),
-          ]);
-          onSave(data as any);
+        onSuccess: () => {
+          onSave();
         },
         onError: (err: any) => {
           toast.error(err?.response?.data?.message || "Error al actualizar la venta");
@@ -131,7 +132,7 @@ const EditSaleModal = ({ isOpen, onClose, sale, onSave }: EditSaleModalProps) =>
                 >
                   {PAYMENT_METHODS.map((pm) => (
                     <option key={pm} value={pm}>
-                      {pm}
+                      {pm === "Pago Movil" ? "Pago Móvil" : pm}
                     </option>
                   ))}
                 </select>
@@ -141,7 +142,7 @@ const EditSaleModal = ({ isOpen, onClose, sale, onSave }: EditSaleModalProps) =>
                 <h4 className="text-sm font-medium text-gray-300 mb-2">Artículos (Editar Cantidad)</h4>
                 <div className="bg-black/30 border border-white/5 rounded-xl overflow-hidden divide-y divide-white/5">
                   {items.map((item, idx) => {
-                    const isFractional = item.unit_type === "Kg" || item.unit_type === "Litro";
+                    const isFractional = item.unit_type === "kg" || item.unit_type === "litro";
                     return (
                       <div key={idx} className="p-3 flex items-center justify-between gap-4">
                         <div className="flex-1 min-w-0">

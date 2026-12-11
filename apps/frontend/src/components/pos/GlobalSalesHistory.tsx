@@ -115,6 +115,7 @@ export default function GlobalSalesHistory() {
           onEdit={() => openEditMode()}
         />
         <EditSaleModal
+          key={viewedSale._id}
           isOpen={isEditModalOpen}
           onClose={() => closeModals()}
           sale={viewedSale}

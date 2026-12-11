@@ -80,6 +80,7 @@ export default function TodaySales() {
           onEdit={() => openEditMode()}
         />
         <EditSaleModal
+          key={viewedSale._id}
           isOpen={isEditModalOpen}
           onClose={() => closeModals()}
           sale={viewedSale}

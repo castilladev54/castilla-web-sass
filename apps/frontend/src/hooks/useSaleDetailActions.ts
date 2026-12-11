@@ -50,7 +50,7 @@ export function useSaleDetailActions() {
     });
   };
 
-  const handleUpdateSale = (updatedSale: SaleDetailDTO) => {
+  const handleUpdateSale = () => {
     queryClient.invalidateQueries({ queryKey: ['sales'] });
     queryClient.invalidateQueries({ queryKey: ['products'] });
     useSaleUIStore.setState({ isEditModalOpen: false });
