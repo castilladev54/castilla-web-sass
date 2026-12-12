@@ -50,8 +50,12 @@ const EditSaleModal = ({ isOpen, onClose, sale, onSave }: EditSaleModalProps) =>
   );
 
   const handleQtyChange = (idx: number, newQty: string) => {
-    const val = parseFloat(newQty);
-    if (val < 0) return;
+    if (newQty !== "") {
+      const value = Number(newQty);
+
+      if (!Number.isFinite(value) || value < 0) return;
+    }
+
     setItems((prev) =>
       prev.map((item, index) =>
         index === idx ? { ...item, quantity: newQty } : item
@@ -61,6 +65,23 @@ const EditSaleModal = ({ isOpen, onClose, sale, onSave }: EditSaleModalProps) =>
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+
+    for (const item of items) {
+      const quantity = Number(item.quantity);
+
+      if (!Number.isFinite(quantity) || quantity <= 0) {
+        toast.error(`La cantidad de ${item.name} debe ser mayor que cero.`);
+        return;
+      }
+
+      if (
+        item.unit_type === "unidad" &&
+        !Number.isInteger(quantity)
+      ) {
+        toast.error(`${item.name} se vende por unidades y no acepta decimales.`);
+        return;
+      }
+    }
 
     const itemsWithoutProduct = items.some((item) => !item.product_id);
     if (itemsWithoutProduct) {
@@ -142,7 +163,7 @@ const EditSaleModal = ({ isOpen, onClose, sale, onSave }: EditSaleModalProps) =>
                 <h4 className="text-sm font-medium text-gray-300 mb-2">Artículos (Editar Cantidad)</h4>
                 <div className="bg-black/30 border border-white/5 rounded-xl overflow-hidden divide-y divide-white/5">
                   {items.map((item, idx) => {
-                    const isFractional = item.unit_type === "kg" || item.unit_type === "litro";
+                    const isFractional = item.unit_type !== "unidad";
                     return (
                       <div key={idx} className="p-3 flex items-center justify-between gap-4">
                         <div className="flex-1 min-w-0">
