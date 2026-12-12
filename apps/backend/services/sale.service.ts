@@ -71,7 +71,7 @@ export const createSaleProcess = async (
     throw new Error("La sucursal de venta no existe o se encuentra inactiva.");
   }
 
-    // 0.1 Validar al operador y congelar su porcentaje de comisión.
+  // 0.1 Validar al operador y congelar su porcentaje de comisión.
   // El propietario no genera comisión. Solo se permiten propietarios y empleados.
   let commissionPercentageSnapshot = "0.00";
 
@@ -185,7 +185,15 @@ export const createSaleProcess = async (
       }
     }
 
-    const lineTotal = qty.times(Big(item.unit_price));
+    const unitPrice = Big(item.unit_price);
+
+    if (unitPrice.lt(0)) {
+      throw new Error(
+        `El precio del producto ${product.name} no puede ser negativo.`,
+      );
+    }
+
+    const lineTotal = qty.times(unitPrice);
     total_amount = Big(total_amount).plus(lineTotal).toString();
   }
 
@@ -426,7 +434,7 @@ export const updateSaleProcess = async (
   const itemsChanged =
     items !== undefined &&
     JSON.stringify(normalizeItems(items)) !==
-      JSON.stringify(normalizeItems(originalDetails));
+    JSON.stringify(normalizeItems(originalDetails));
 
   const normalizedPaymentMethod =
     payment_method === "Pago Móvil" ? "Pago Movil" : payment_method;
@@ -521,10 +529,16 @@ export const updateSaleProcess = async (
           `El producto ${product.name} se vende por unidades y no acepta decimales.`,
         );
       }
+      
+      const unitPrice = Big(item.unit_price);
 
-      newTotal = newTotal.plus(
-        quantity.times(Big(item.unit_price)),
-      );
+      if (unitPrice.lt(0)) {
+        throw new Error(
+          `El precio del producto ${product.name} no puede ser negativo.`,
+        );
+      }
+
+      newTotal = newTotal.plus(quantity.times(unitPrice));
     }
 
     // Mantener la regla existente: se permite inventario negativo.

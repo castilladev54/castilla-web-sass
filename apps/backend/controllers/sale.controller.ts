@@ -24,8 +24,8 @@ import { withTransactionRetry } from "../utils/transaction-retry.js";
 
 type DecimalLike =
   | {
-      toString(): string;
-    }
+    toString(): string;
+  }
   | string
   | number;
 
@@ -156,8 +156,14 @@ export const createSale = async (req: Request, res: Response): Promise<any> => {
         error.message.includes("Freno de emergencia"))
     )
       status = 400;
+      
     else if (status === 500 && error.message.includes("no encontrado"))
       status = 404;
+    else if (
+      status === 500 &&
+      error.message.includes("no puede ser negativo")
+    )
+      status = 400;
 
     error.status = status;
     throw error;
@@ -255,7 +261,7 @@ export const getSales = async (req: Request, res: Response): Promise<any> => {
         const nowVE = new Date(Date.now() - VE_OFFSET_MS);
         const firstDay = new Date(
           Date.UTC(nowVE.getUTCFullYear(), nowVE.getUTCMonth(), 1, 0, 0, 0, 0) +
-            VE_OFFSET_MS,
+          VE_OFFSET_MS,
         );
         const { end } = dayRangeVE(0);
         dateFilter = { $gte: firstDay, $lte: end };
@@ -679,7 +685,8 @@ export const updateSale = async (
     else if (
       error.message.includes("insuficiente") ||
       error.message.includes("anulada") ||
-      error.message.includes("abonos registrados")
+      error.message.includes("abonos registrados") ||
+      error.message.includes("no puede ser negativo")
     )
       status = 400;
     res.status(status).json({ success: false, message: error.message });
