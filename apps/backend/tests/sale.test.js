@@ -23,9 +23,10 @@ import { Inventory } from "../models/Inventory.ts";
 import { StockMovement } from "../models/StockMovement.ts";
 import { CashShift } from "../models/CashShift.model.ts";
 import bcryptjs from "bcryptjs";
-import { createAdminUser, createBranch } from "./helpers/testUtils.js";
+import { createBranch } from "./helpers/testUtils.js";
 import { getAuthHeadersForUser } from "./helpers/auth.js";
 import crypto from "crypto";
+import Big from "big.js";
 
 // Mockeamos el envío de emails para evitar enviar correos reales
 vi.mock("../mailtrap/emails.js", () => ({
@@ -42,6 +43,7 @@ vi.mock("../lib/redis.js", () => ({
     del: vi.fn(async () => 1),
     incr: vi.fn(async () => 1),
     exists: vi.fn(async () => 1),
+    sismember: vi.fn(async () => 1),
     pipeline: vi.fn(() => ({
       sismember: vi.fn().mockReturnThis(),
       exec: vi.fn(async () => [[null, 0]]),
@@ -51,9 +53,9 @@ vi.mock("../lib/redis.js", () => ({
     data: await fn(),
     fromCache: false,
   })),
-  invalidateCache: vi.fn(async () => {}),
-  bumpCacheVersion: vi.fn(async () => {}),
-  bumpBranchCacheVersion: vi.fn(async () => {}),
+  invalidateCache: vi.fn(async () => { }),
+  bumpCacheVersion: vi.fn(async () => { }),
+  bumpBranchCacheVersion: vi.fn(async () => { }),
   getCacheVersion: vi.fn(async () => 0),
   buildPaginatedKey: vi.fn((_p, _v, _pg, _l, uid) => `mock:${uid}`),
 }));
@@ -67,9 +69,28 @@ beforeAll(async () => {
   if (mongoose.connection.readyState !== 0) {
     await mongoose.disconnect();
   }
+
   await mongoose.connect(mongoUri);
+
+  // Inicializar colecciones e índices antes de ejecutar transacciones.
+  for (const modelName of mongoose.modelNames()) {
+    const model = mongoose.model(modelName);
+    await model.init();
+  }
+  const lockTimeoutResult = await mongoose.connection.db.admin().command({
+    setParameter: 1,
+    maxTransactionLockRequestTimeoutMillis: 5000,
+  });
+
+  console.log(
+    "MongoDB lock timeout actualizado:",
+    lockTimeoutResult
+  );
+
   await new Promise((r) => setTimeout(r, 1500));
 }, 120000);
+
+
 
 afterAll(async () => {
   await mongoose.disconnect();
@@ -88,7 +109,33 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
+let authHeaders;
+let userId;
+let categoryId;
+let productId;
+let branchId;
+let customerId;
+
+const openCashShift = async () => {
+  const response = await request(app)
+    .post("/api/shifts/open")
+    .set({
+      ...authHeaders,
+      "x-branch-id": branchId.toString(),
+    })
+    .send({
+      opening_balance: "1000.00",
+    });
+
+  expect(response.status).toBe(201);
+  expect(response.body.success).toBe(true);
+  expect(response.body.data.status).toBe("OPEN");
+
+  return response;
+};
+
 describe("PUT /api/sales/:id/cancel", () => {
+
   const createSale = async (quantity = "5.5") => {
     await openCashShift();
 
@@ -100,7 +147,7 @@ describe("PUT /api/sales/:id/cancel", () => {
         "x-idempotency-key": crypto.randomUUID(),
       })
       .send({
-        customer_id: userId,
+        customer_id: customerId,
         payment_method: "Tarjeta",
         branch_id: branchId,
         items: [
@@ -145,7 +192,7 @@ describe("PUT /api/sales/:id/cancel", () => {
       branch_id: branchId,
     });
 
-    expect(restoredInventory.quantity.toString()).toBe("20");
+    expect(Big(restoredInventory.quantity.toString()).eq("20")).toBe(true);
 
     const movements = await StockMovement.find({
       product_id: productId,
@@ -155,9 +202,9 @@ describe("PUT /api/sales/:id/cancel", () => {
     expect(movements).toHaveLength(2);
     expect(movements[0].type).toBe("SALE");
     expect(movements[1].type).toBe("RETURN");
-    expect(movements[1].quantity_change.toString()).toBe("5.5");
-    expect(movements[1].previous_quantity.toString()).toBe("14.5");
-    expect(movements[1].new_quantity.toString()).toBe("20");
+    expect(Big(movements[1].quantity_change.toString()).eq("5.5")).toBe(true);
+    expect(Big(movements[1].previous_quantity.toString()).eq("14.5")).toBe(true);
+    expect(Big(movements[1].new_quantity.toString()).eq("20")).toBe(true);
   });
 
   it("should reject a second cancellation without restoring inventory again", async () => {
@@ -180,7 +227,7 @@ describe("PUT /api/sales/:id/cancel", () => {
       branch_id: branchId,
     });
 
-    expect(inventory.quantity.toString()).toBe("20");
+    expect(Big(inventory.quantity.toString()).eq("20")).toBe(true);
 
     const returns = await StockMovement.countDocuments({
       product_id: productId,
@@ -191,76 +238,66 @@ describe("PUT /api/sales/:id/cancel", () => {
     expect(returns).toBe(1);
   });
 });
+beforeAll(async () => {
+  const owner = await User.create({
+    email: `seller-${crypto.randomUUID()}@example.com`,
+    password: await bcryptjs.hash("password123", 10),
+    name: "Test Business Owner",
+    role: "TENANT_OWNER",
+  });
 
+  userId = owner._id.toString();
+
+  authHeaders = getAuthHeadersForUser(
+    owner._id,
+    owner.role,
+    { ownerId: owner._id },
+  );
+
+  const category = new Category({
+    name: "Tech Store",
+    user: userId,
+  });
+
+  await category.save();
+  categoryId = category._id.toString();
+
+  const branchRes = await createBranch(userId, {
+    name: "Sucursal de Pruebas Ventas",
+    address: "Calle de las Ventas 77",
+  });
+
+  branchId = branchRes.branchId.toString();
+
+  const customer = await Customer.create({
+    name: "Cliente de Prueba",
+    businessOwnerId: userId,
+    isActive: true,
+  });
+
+  customerId = customer._id.toString();
+});
+beforeEach(async () => {
+  const product = new Product({
+    name: "Queso Mozzarella",
+    price: 1000,
+    unit_type: "kg",
+    category: categoryId,
+    user: userId,
+  });
+
+  await product.save();
+  productId = product._id.toString();
+
+  await Inventory.create({
+    owner_id: userId,
+    product_id: product._id,
+    branch_id: branchId,
+    quantity: 20,
+    min_quantity: 0,
+  });
+});
 describe("Sale Controllers Integration", () => {
-  let authHeaders;
-  let userId;
-  let categoryId;
-  let productId;
-  let branchId;
-  let customerId;
-
-  beforeAll(async () => {
-    const adminRes = await createAdminUser("seller");
-    userId = adminRes.userId;
-    authHeaders = adminRes.authHeaders;
-
-    const category = new Category({ name: "Tech Store", user: userId });
-    await category.save();
-    categoryId = category._id.toString();
-
-    // Crear sucursal de prueba
-    const branchRes = await createBranch(userId, {
-      name: "Sucursal de Pruebas Ventas",
-      address: "Calle de las Ventas 77",
-    });
-    branchId = branchRes.branchId.toString();
-    const customer = await Customer.create({
-      name: "Cliente de Prueba",
-      businessOwnerId: userId,
-      isActive: true,
-    });
-    customerId = customer._id.toString();
-  });
-
-  beforeEach(async () => {
-    const product = new Product({
-      name: "Queso Mozzarella",
-      price: 1000,
-      unit_type: "kg",
-      category: categoryId,
-      user: userId,
-    });
-    await product.save();
-    productId = product._id.toString();
-
-    // Inyectar el stock en la sucursal de prueba
-    await Inventory.create({
-      owner_id: userId,
-      product_id: product._id,
-      branch_id: branchId,
-      quantity: 20,
-      min_quantity: 0,
-    });
-  });
-
-  const openCashShift = async () => {
-    const response = await request(app)
-      .post("/api/shifts/open")
-      .set({
-        ...authHeaders,
-        "x-branch-id": branchId.toString(),
-      })
-      .send({
-        opening_balance: "1000.00",
-      });
-
-    expect(response.status).toBe(201);
-    expect(response.body.success).toBe(true);
-    expect(response.body.data.status).toBe("OPEN");
-
-    return response;
-  };
 
   describe("POST /api/sales", () => {
     it("should create a sale with FRACTIONAL quantities (kg support) and automatically DECREMENT product stock", async () => {
@@ -268,7 +305,7 @@ describe("Sale Controllers Integration", () => {
 
       // Zod Validator exige obligatoriamente incluir 'customer_id' en el body.
       const payload = {
-        customer_id: userId,
+        customer_id: customerId,
         payment_method: "Tarjeta",
         branch_id: branchId,
         items: [
@@ -348,7 +385,7 @@ describe("Sale Controllers Integration", () => {
       await openCashShift();
 
       const payload = {
-        customer_id: userId,
+        customer_id: customerId,
         payment_method: "Tarjeta",
         branch_id: branchId,
         items: [
@@ -382,7 +419,7 @@ describe("Sale Controllers Integration", () => {
 
       const fakeProductId = new mongoose.Types.ObjectId().toString();
       const payload = {
-        customer_id: userId,
+        customer_id: customerId,
         payment_method: "Tarjeta",
         branch_id: branchId,
         items: [{ product_id: fakeProductId, quantity: "1", unit_price: "10" }],
@@ -443,7 +480,7 @@ describe("Sale Controllers Integration", () => {
         })
         .set("x-idempotency-key", crypto.randomUUID())
         .send({
-          customer_id: userId,
+          customer_id: customerId,
           payment_method: "Divisas",
           branch_id: branchId,
           items: [

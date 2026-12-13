@@ -1,8 +1,14 @@
+
 import mongoose from 'mongoose';
 
 type MongoTransactionError = {
+  name?: string;
+  message?: string;
   code?: number;
+  codeName?: string;
+  errorLabels?: string[];
   hasErrorLabel?: (label: string) => boolean;
+  stack?: string;
 };
 
 const isTransientTransactionError = (
@@ -13,10 +19,6 @@ const isTransientTransactionError = (
   }
 
   const mongoError = error as MongoTransactionError;
-
-  if (mongoError.code === 11000) {
-    return true;
-  }
 
   if (
     typeof mongoError.hasErrorLabel === 'function' &&
@@ -37,20 +39,57 @@ export const withTransactionRetry = async <T>(
   while (true) {
     const session = await mongoose.startSession();
 
+    let phase: 'operation' | 'commit' = 'operation';
+
     try {
       session.startTransaction();
 
       const result = await operation(session);
 
+      phase = 'commit';
       await session.commitTransaction();
 
       return result;
     } catch (error: unknown) {
       if (session.inTransaction()) {
-        await session.abortTransaction();
+        try {
+          await session.abortTransaction();
+        } catch (abortError) {
+          console.error(
+            '[Transaction Retry] Error al abortar la transacción:',
+            abortError
+          );
+        }
       }
 
-      if (!isTransientTransactionError(error) || attempt >= maxRetries) {
+      const mongoError = error as MongoTransactionError;
+
+      if (isTransientTransactionError(error)) {
+        console.error('[Transaction Retry] Diagnóstico:', {
+          phase,
+          name: mongoError.name,
+          message: mongoError.message,
+          code: mongoError.code,
+          codeName: mongoError.codeName,
+          errorLabels: mongoError.errorLabels,
+          transientTransactionError:
+            mongoError.hasErrorLabel?.(
+              'TransientTransactionError'
+            ) ?? false,
+          unknownTransactionCommitResult:
+            mongoError.hasErrorLabel?.(
+              'UnknownTransactionCommitResult'
+            ) ?? false,
+          stack: mongoError.stack,
+        });
+      }
+
+      // Nunca reintentar errores que no sean transitorios.
+      // Tampoco superar el número máximo de intentos.
+      if (
+        !isTransientTransactionError(error) ||
+        attempt >= maxRetries
+      ) {
         throw error;
       }
 
