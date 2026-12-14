@@ -27,6 +27,7 @@ import { createBranch } from "./helpers/testUtils.js";
 import { getAuthHeadersForUser } from "./helpers/auth.js";
 import crypto from "crypto";
 import Big from "big.js";
+import { CommissionMovement } from "../models/CommissionMovement.ts";
 
 // Mockeamos el envío de emails para evitar enviar correos reales
 vi.mock("../mailtrap/emails.js", () => ({
@@ -63,7 +64,10 @@ vi.mock("../lib/redis.js", () => ({
 let mongoReplSet;
 
 beforeAll(async () => {
-  mongoReplSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  mongoReplSet = await MongoMemoryReplSet.create({
+    instanceOpts: [{ launchTimeout: 30000 }],
+    replSet: { count: 1 }
+  });
   const mongoUri = mongoReplSet.getUri();
 
   if (mongoose.connection.readyState !== 0) {
@@ -90,8 +94,6 @@ beforeAll(async () => {
   await new Promise((r) => setTimeout(r, 1500));
 }, 120000);
 
-
-
 afterAll(async () => {
   await mongoose.disconnect();
   if (mongoReplSet) {
@@ -106,6 +108,7 @@ afterEach(async () => {
   await Product.deleteMany({});
   await Inventory.deleteMany({});
   await StockMovement.deleteMany({});
+  await CommissionMovement.deleteMany({});
   vi.clearAllMocks();
 });
 
@@ -522,5 +525,167 @@ describe("Sale Controllers Integration", () => {
 
       expect(response.status).toBe(404);
     });
+  });
+});
+describe("POST /api/sales - Employee commissions", () => {
+  it("should create a CASH_SALE commission for the employee in the same transaction", async () => {
+    const employee = await User.create({
+      email: `employee-${crypto.randomUUID()}@example.com`,
+      password: await bcryptjs.hash("password123", 10),
+      name: "Test Employee",
+      role: "employee",
+      owner_id: new mongoose.Types.ObjectId(userId),
+      assigned_branches: [new mongoose.Types.ObjectId(branchId)],
+      commission_percentage: mongoose.Types.Decimal128.fromString("10.00"),
+    });
+
+    const employeeAuthHeaders = getAuthHeadersForUser(
+      employee._id,
+      "employee",
+      {
+        ownerId: userId,
+        assignedBranches: [branchId],
+      },
+    );
+
+    // El empleado debe abrir su propio turno.
+    const shiftResponse = await request(app)
+      .post("/api/shifts/open")
+      .set({
+        ...employeeAuthHeaders,
+        "x-branch-id": branchId,
+      })
+      .send({
+        opening_balance: "1000.00",
+      });
+
+    expect(shiftResponse.status).toBe(201);
+
+    // Venta completada: 2 unidades × 100 USD = 200 USD.
+    const saleResponse = await request(app)
+      .post("/api/sales")
+      .set({
+        ...employeeAuthHeaders,
+        "x-branch-id": branchId,
+        "x-idempotency-key": crypto.randomUUID(),
+      })
+      .send({
+        customer_id: customerId,
+        payment_method: "Tarjeta",
+        status: "completed",
+        items: [
+          {
+            product_id: productId,
+            quantity: "2",
+            unit_price: "100",
+          },
+        ],
+      });
+
+    expect(saleResponse.status).toBe(201);
+
+    const saleId = saleResponse.body.sale._id;
+
+    const sale = await Sale.findById(saleId);
+
+    expect(sale.status).toBe("completed");
+    expect(
+      Big(sale.commission_percentage_snapshot.toString()).eq("10"),
+    ).toBe(true);
+
+    const movements = await CommissionMovement.find({
+      sale_id: sale._id,
+    });
+
+    expect(movements).toHaveLength(1);
+
+    const movement = movements[0];
+
+    expect(movement.employee_id.toString()).toBe(employee._id.toString());
+    expect(movement.employee_name_snapshot).toBe("Test Employee");
+    expect(movement.source_type).toBe("SALE");
+    expect(movement.source_id.toString()).toBe(sale._id.toString());
+    expect(movement.type).toBe("CASH_SALE");
+
+    expect(Big(movement.base_amount_usd.toString()).eq("200")).toBe(true);
+    expect(Big(movement.commission_percentage.toString()).eq("10")).toBe(true);
+    expect(Big(movement.amount_usd.toString()).eq("20")).toBe(true);
+  });
+
+  it("should rollback the sale, stock and commission when commission creation fails", async () => {
+    const employee = await User.create({
+      email: `employee-${crypto.randomUUID()}@example.com`,
+      password: await bcryptjs.hash("password123", 10),
+      name: "Test Employee",
+      role: "employee",
+      owner_id: new mongoose.Types.ObjectId(userId),
+      assigned_branches: [new mongoose.Types.ObjectId(branchId)],
+      commission_percentage: mongoose.Types.Decimal128.fromString("10.00"),
+    });
+
+    const employeeAuthHeaders = getAuthHeadersForUser(
+      employee._id,
+      "employee",
+      { ownerId: userId, assignedBranches: [branchId] },
+    );
+
+    const shiftResponse = await request(app)
+      .post("/api/shifts/open")
+      .set({ ...employeeAuthHeaders, "x-branch-id": branchId })
+      .send({ opening_balance: "1000.00" });
+
+    expect(shiftResponse.status).toBe(201);
+
+    const originalCreate = CommissionMovement.create.bind(CommissionMovement);
+
+    const createSpy = vi.spyOn(CommissionMovement, "create");
+    createSpy.mockImplementation(async (docs, options) => {
+      await originalCreate(docs, options);
+      commissionCreateCalls++;
+      throw new Error("Fallo simulado después de crear comisión");
+    });
+
+    let saleResponse;
+    let commissionCreateCalls = 0;
+
+    try {
+      saleResponse = await request(app)
+        .post("/api/sales")
+        .set({
+          ...employeeAuthHeaders,
+          "x-branch-id": branchId,
+          "x-idempotency-key": crypto.randomUUID(),
+        })
+        .send({
+          customer_id: customerId,
+          payment_method: "Tarjeta",
+          status: "completed",
+          items: [{ product_id: productId, quantity: "2", unit_price: "100" }],
+        });
+    } finally {
+      createSpy.mockRestore();
+    }
+
+    expect(saleResponse.status).toBe(500);
+    expect(commissionCreateCalls).toBe(1);
+
+    expect(
+      await Sale.countDocuments({
+        business_owner_id: userId,
+        sold_by: employee._id,
+      }),
+    ).toBe(0);
+
+    expect(await SaleDetail.countDocuments({})).toBe(0);
+    expect(await CommissionMovement.countDocuments({})).toBe(0);
+    expect(await StockMovement.countDocuments({ type: "SALE" })).toBe(0);
+
+    const inventory = await Inventory.findOne({
+      owner_id: userId,
+      product_id: productId,
+      branch_id: branchId,
+    });
+
+    expect(Number(inventory.quantity)).toBe(20);
   });
 });
