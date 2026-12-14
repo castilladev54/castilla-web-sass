@@ -9,6 +9,7 @@ import { Branch } from "../models/Branch.js";
 import { Customer } from "../models/Customer.js";
 import { CustomerPayment } from "../models/CustomerPayment.js";
 import { User, ROLES } from "../models/User.js";
+import { CommissionMovement, CommissionMovementType, CommissionSourceType } from "../models/CommissionMovement.js";
 import {
   BusinessOwnerId,
   ActorId,
@@ -74,6 +75,7 @@ export const createSaleProcess = async (
   // 0.1 Validar al operador y congelar su porcentaje de comisión.
   // El propietario no genera comisión. Solo se permiten propietarios y empleados.
   let commissionPercentageSnapshot = "0.00";
+  let employeeNameSnapshot: string | null = null;
 
   if (String(soldBy) === String(businessOwnerId)) {
     const owner = await User.findOne({
@@ -92,7 +94,7 @@ export const createSaleProcess = async (
       role: ROLES.EMPLOYEE,
       owner_id: businessOwnerId,
     })
-      .select("_id commission_percentage")
+      .select("_id commission_percentage name")
       .session(session);
 
     if (!employee) {
@@ -100,6 +102,9 @@ export const createSaleProcess = async (
         "El operador no es un empleado autorizado de este negocio.",
       );
     }
+
+    employeeNameSnapshot = employee.name.trim();
+    if (!employeeNameSnapshot) throw new Error("El nombre del empleado no es válido.");
 
     const percentageValue = employee.commission_percentage?.toString();
 
@@ -302,6 +307,29 @@ export const createSaleProcess = async (
     });
 
     await detail.save({ session });
+  }
+
+  // Comisión de ventas de contado: misma transacción que la venta.
+  if (status === "completed" && employeeNameSnapshot !== null) {
+    const percentage = Big(commissionPercentageSnapshot);
+    const baseAmount = Big(sale.total_amount.toString()).round(2, Big.roundHalfUp);
+    const commissionAmount = baseAmount.times(percentage).div(100).round(2, Big.roundHalfUp);
+
+    if (percentage.gt(0) && baseAmount.gt(0) && commissionAmount.gt(0)) {
+      await CommissionMovement.create([{
+        business_owner_id: businessOwnerId,
+        employee_id: soldBy,
+        employee_name_snapshot: employeeNameSnapshot,
+        sale_id: sale._id,
+        source_type: CommissionSourceType.SALE,
+        source_id: sale._id,
+        type: CommissionMovementType.CASH_SALE,
+        base_amount_usd: mongoose.Types.Decimal128.fromString(baseAmount.toString()),
+        commission_percentage: mongoose.Types.Decimal128.fromString(percentage.toString()),
+        amount_usd: mongoose.Types.Decimal128.fromString(commissionAmount.toString()),
+        created_by: soldBy,
+      }], { session });
+    }
   }
 
   await bumpBranchCacheVersion(
