@@ -1,4 +1,3 @@
-process.env.MONGOMS_STARTUP_TIME = "60000";
 import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import mongoose from 'mongoose';
@@ -54,7 +53,11 @@ import { getAuthHeadersForUser } from './helpers/auth.js';
 let mongoReplSet;
 
 beforeAll(async () => {
-  mongoReplSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  mongoReplSet = await MongoMemoryReplSet.create({ 
+    replSet: { 
+      count: 1,
+      launchTimeout: 60000
+    }});
   const mongoUri = mongoReplSet.getUri();
 
   if (mongoose.connection.readyState !== 0) {
@@ -172,6 +175,11 @@ describe('Idempotency Lifecycle Tests (Phase 7)', () => {
     // Comprobamos que solo hay 1 venta en base de datos
     const totalSales = await Sale.countDocuments();
     expect(totalSales).toBe(1);
+    // Primera petición: operación ejecutada normalmente
+    expect(res1.body.isDuplicate).toBe(false);
+
+    // Segunda petición: respuesta recuperada desde idempotencia
+    expect(res2.body.isDuplicate).toBe(true);
   });
 
   it('Caso B — Validación inválida limpia el cerrojo', async () => {

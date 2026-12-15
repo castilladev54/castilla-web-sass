@@ -68,11 +68,14 @@ export const checkIdempotency = async (req: Request | any, res: Response, next: 
     if (existingState?.state === "COMPLETED") {
       getCurrentLogger().info({ redisKey }, "Devolviendo respuesta cacheada por idempotencia");
       res.setHeader('X-Idempotent-Replay', 'true');
-      return res.status(200).json(existingState.response);
-    }
 
-    // Fallback por si la estructura está corrupta o no coincide
-    return res.status(409).json({ success: false, message: 'Estado de transacción inválido.' });
+      const replayResponse = {
+        ...existingState.response,
+        isDuplicate: true,
+      };
+
+      return res.status(200).json(replayResponse);
+    }
 
   } catch (error) {
     getCurrentLogger().error({ err: error }, "Error en checkIdempotency");

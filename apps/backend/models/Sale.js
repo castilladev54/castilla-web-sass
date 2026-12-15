@@ -22,11 +22,17 @@ const saleSchema = new mongoose.Schema({
     ref: 'User',
     default: null
   },
-  commission_percentage_snapshot: DecimalOptionalConfig,
   branch_id: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Branch',
     required: true
+  },
+  commission_percentage_snapshot: DecimalOptionalConfig,
+  employee_name_snapshot: {
+    type: String,
+    trim: true,
+    maxlength: 150,
+    default: null,
   },
   total_amount: DecimalConfig,
   payment_method: {
@@ -44,7 +50,7 @@ const saleSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   }
-}, { 
+}, {
   timestamps: true,
   toJSON: { getters: true },
   toObject: { getters: true },

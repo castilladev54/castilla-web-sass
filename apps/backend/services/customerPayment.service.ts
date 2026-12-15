@@ -16,6 +16,12 @@ import {
   CashShiftNotFoundError,
 } from '../lib/error.js';
 import { ExchangeRate } from '../models/ExchangeRate.js';
+import {
+  CommissionMovement,
+  CommissionMovementType,
+  CommissionSourceType,
+} from '../models/CommissionMovement.js';
+import { toBigDecimal } from '../utils/decimal.js';
 
 const VE_OFFSET_MS = 4 * 60 * 60 * 1000;
 
@@ -84,33 +90,6 @@ export interface RegisterCustomerPaymentResult {
   sale: any;
   remainingBalance: string;
   isDuplicate?: boolean;
-}
-
-// ─── REGLAS FINANCIERAS ─────────────────────────────────────────────────────
-
-function toBigDecimal(value: unknown, fieldName: string): Big {
-  if (value == null) {
-    throw new Error(`El campo decimal "${fieldName}" no tiene valor.`);
-  }
-
-  const decimalString =
-    typeof value === 'string' ||
-      typeof value === 'number' ||
-      typeof value === 'bigint'
-      ? String(value)
-      : value instanceof mongoose.Types.Decimal128
-        ? value.toString()
-        : null;
-
-  if (decimalString === null) {
-    throw new Error(`El campo "${fieldName}" no contiene un decimal válido.`);
-  }
-
-  try {
-    return new Big(decimalString);
-  } catch {
-    throw new Error(`El campo "${fieldName}" contiene un decimal inválido.`);
-  }
 }
 
 /**
@@ -559,6 +538,62 @@ export const registerCustomerPayment = async (
 
     if (!payment) {
       throw new Error('No se pudo crear el registro del abono.');
+    }
+
+    // Comisión del abono: se atribuye al vendedor original de la venta.
+    // El nombre y el porcentaje proceden exclusivamente de los snapshots.
+    const employeeNameSnapshot = sale.employee_name_snapshot?.trim();
+    const commissionPercentageSnapshot = sale.commission_percentage_snapshot;
+
+    if (
+      sale.sold_by &&
+      employeeNameSnapshot &&
+      commissionPercentageSnapshot
+    ) {
+      const percentage = toBigDecimal(
+        commissionPercentageSnapshot,
+        'commission_percentage_snapshot'
+      );
+
+      const baseAmount = toBigDecimal(
+        payment.amount_applied_usd,
+        'amount_applied_usd'
+      );
+      const commissionAmount = baseAmount
+        .times(percentage)
+        .div(100)
+        .round(2, Big.roundHalfUp);
+
+      if (
+        percentage.gt(0) &&
+        baseAmount.gt(0) &&
+        commissionAmount.gt(0)
+      ) {
+        await CommissionMovement.create(
+          [
+            {
+              business_owner_id: businessOwnerId,
+              employee_id: sale.sold_by,
+              employee_name_snapshot: employeeNameSnapshot,
+              sale_id: sale._id,
+              source_type: CommissionSourceType.PAYMENT,
+              source_id: payment._id,
+              type: CommissionMovementType.CREDIT_PAYMENT,
+              base_amount_usd: mongoose.Types.Decimal128.fromString(
+                baseAmount.toString(),
+              ),
+              commission_percentage: mongoose.Types.Decimal128.fromString(
+                percentage.toString(),
+              ),
+              amount_usd: mongoose.Types.Decimal128.fromString(
+                commissionAmount.toString(),
+              ),
+              created_by: actorId,
+            },
+          ],
+          { session },
+        );
+      }
     }
 
     // Gancho de prueba para verificar atomicidad ante fallo

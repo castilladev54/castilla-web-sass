@@ -20,6 +20,7 @@ import {
 import type { PaymentMethod } from "@inventory/shared";
 import { bumpBranchCacheVersion } from "../lib/redis.js";
 import { InsufficientStockError, InvalidCustomerError } from "../lib/error.js";
+import { toBigDecimal } from '../utils/decimal.js';
 // ─── DTOs ────────────────────────────────────────────────────────────────────
 
 export interface SaleItemInput {
@@ -287,6 +288,7 @@ export const createSaleProcess = async (
     customer_id: customerId ?? null,
     sold_by: soldBy,
     commission_percentage_snapshot: commissionPercentageSnapshot,
+    employee_name_snapshot: employeeNameSnapshot,
     branch_id: branchId,
     total_amount,
     payment_method: (payment_method === "Pago Móvil"
@@ -311,8 +313,16 @@ export const createSaleProcess = async (
 
   // Comisión de ventas de contado: misma transacción que la venta.
   if (status === "completed" && employeeNameSnapshot !== null) {
-    const percentage = Big(commissionPercentageSnapshot);
-    const baseAmount = Big(sale.total_amount.toString()).round(2, Big.roundHalfUp);
+    const percentage = toBigDecimal(
+      commissionPercentageSnapshot,
+      'commission_percentage_snapshot'
+    );
+    
+    const baseAmount = toBigDecimal(
+      sale.total_amount,
+      'total_amount'
+    ).round(2, Big.roundHalfUp);
+
     const commissionAmount = baseAmount.times(percentage).div(100).round(2, Big.roundHalfUp);
 
     if (percentage.gt(0) && baseAmount.gt(0) && commissionAmount.gt(0)) {
@@ -557,7 +567,7 @@ export const updateSaleProcess = async (
           `El producto ${product.name} se vende por unidades y no acepta decimales.`,
         );
       }
-      
+
       const unitPrice = Big(item.unit_price);
 
       if (unitPrice.lt(0)) {

@@ -14,6 +14,11 @@ import { Inventory } from '../models/Inventory.js';
 import { StockMovement, StockMovementType } from '../models/StockMovement.js';
 import { Category } from '../models/Category.js';
 import { ExchangeRate } from '../models/ExchangeRate.js';
+import {
+  CommissionMovement,
+  CommissionMovementType,
+  CommissionSourceType,
+} from '../models/CommissionMovement.js';
 
 import {
   registerCustomerPayment,
@@ -53,6 +58,7 @@ beforeAll(async () => {
   await CustomerPayment.syncIndexes();
   await Sale.syncIndexes();
   await CashShift.syncIndexes();
+  await CommissionMovement.syncIndexes();
 }, 120000);
 
 afterAll(async () => {
@@ -74,7 +80,8 @@ afterEach(async () => {
   await StockMovement.deleteMany({});
   await Category.deleteMany({});
   vi.clearAllMocks();
-await ExchangeRate.deleteMany({});
+  await ExchangeRate.deleteMany({});
+  await CommissionMovement.deleteMany({});
 });
 
 // ─── HELPERS PARA GENERACIÓN DE CONTEXTO DE PRUEBA ──────────────────────────
@@ -199,17 +206,17 @@ describe('CustomerPayment Service — Pruebas del Servicio', () => {
     expect(result.payment.shift_id.toString()).toBe(ctx.shiftId);
     expect(result.remainingBalance).toBe('60.00');
 
-    // Comprobar estado de la venta en base de datos
     const saleInDb = await Sale.findById(sale._id);
     expect(saleInDb).not.toBeNull();
     expect(saleInDb!.status).toBe('pending');
-    // total_amount NUNCA debe modificarse
     expect(saleInDb!.total_amount.toString()).toBe('100');
 
-    // Comprobar que en BD hay 1 solo abono
-    const paymentsCount = await CustomerPayment.countDocuments({ sale_id: sale._id });
+    const paymentsCount = await CustomerPayment.countDocuments({
+      sale_id: sale._id,
+    });
     expect(paymentsCount).toBe(1);
   });
+
 
   // ─── 2. Pago total ────────────────────────────────────────────────────────
   it('Pago total en una exhibición: La venta pasa a completed', async () => {
@@ -493,7 +500,22 @@ describe('CustomerPayment Service — Pruebas del Servicio', () => {
   it('Pago en VES: Se calcula correctamente el importe aplicado en USD con tasa COMERCIAL', async () => {
     const ctx = await createTestContext();
     await createCommercialRate(ctx.businessOwnerId, '50.00');
-  const sale = await createSale(ctx, { total_amount: '100.00' });
+
+    const seller = await User.create({
+      name: 'Vendedor VES',
+      email: `seller_ves_${Date.now()}@example.com`,
+      password: 'password123',
+      role: 'employee',
+      owner_id: new mongoose.Types.ObjectId(ctx.businessOwnerId),
+      commission_percentage: mongoose.Types.Decimal128.fromString('10.00'),
+    });
+
+    const sale = await createSale(ctx, {
+      total_amount: '100.00',
+      sold_by: seller._id,
+      commission_percentage_snapshot: '10.00',
+      employee_name_snapshot: 'Vendedor VES',
+    });
 
     // 1000.00 VES / 50.00 (tasa) = 20.00 USD aplicados
     const result = await registerCustomerPayment({
@@ -518,12 +540,27 @@ describe('CustomerPayment Service — Pruebas del Servicio', () => {
 
     const paymentInDb = await CustomerPayment.findById(result.payment._id);
     expect(paymentInDb!.amount_applied_usd.toString()).toBe('20');
+
+    const movement = await CommissionMovement.findOne({
+      sale_id: sale._id,
+      type: CommissionMovementType.CREDIT_PAYMENT,
+    });
+
+    expect(movement).not.toBeNull();
+    expect(movement!.base_amount_usd.toString()).toBe('20');
+    expect(movement!.amount_usd.toString()).toBe('2');
+    expect(movement!.employee_id.toString()).toBe(seller._id.toString());
+    expect(movement!.source_id.toString()).toBe(result.payment._id.toString());
+
+    expect(movement!.employee_name_snapshot).toBe('Vendedor VES');
+    expect(movement!.commission_percentage.toString()).toBe('10');
   });
+
 
   it('Pago en VES con redondeo financiero: aplica regla ROUND_HALF_UP a dos decimales', async () => {
     const ctx = await createTestContext();
     await createCommercialRate(ctx.businessOwnerId, '51.25');
-const sale = await createSale(ctx, { total_amount: '100.00' });
+    const sale = await createSale(ctx, { total_amount: '100.00' });
 
     // 100.00 VES / 51.25 = 1.95121951219512195122 -> redondeo half-up = 1.95 USD
     const result = await registerCustomerPayment({
@@ -544,6 +581,7 @@ const sale = await createSale(ctx, { total_amount: '100.00' });
     expect(result.remainingBalance).toBe('98.05');
   });
 
+
   it('Pago en VES sin tasa o con NO_APLICA se rechaza', async () => {
     const ctx = await createTestContext();
     const sale = await createSale(ctx, { total_amount: '100.00' });
@@ -560,14 +598,29 @@ const sale = await createSale(ctx, { total_amount: '100.00' });
         exchangeRateType: 'NO_APLICA',
         paymentMethod: 'Pago Movil',
         idempotencyKey: `idem-invalid-ves-${Date.now()}`,
-      })
+      }),
     ).rejects.toThrow(InvalidPaymentError);
   });
 
   // ─── 8. Clave repetida ────────────────────────────────────────────────────
-  it('Clave repetida: No se duplica el pago', async () => {
+  it('Clave repetida: No se duplica el pago ni la comisión', async () => {
     const ctx = await createTestContext();
-    const sale = await createSale(ctx, { total_amount: '100.00' });
+
+    const seller = await User.create({
+      name: 'Vendedor Idempotencia',
+      email: `seller_idem_${Date.now()}@example.com`,
+      password: 'password123',
+      role: 'employee',
+      owner_id: new mongoose.Types.ObjectId(ctx.businessOwnerId),
+    });
+
+    const sale = await createSale(ctx, {
+      total_amount: '100.00',
+      sold_by: seller._id,
+      commission_percentage_snapshot: '10.00',
+      employee_name_snapshot: 'Vendedor Idempotencia',
+    });
+
     const sharedKey = `shared-idempotency-key-${Date.now()}`;
 
     const paymentInput = {
@@ -582,24 +635,41 @@ const sale = await createSale(ctx, { total_amount: '100.00' });
       idempotencyKey: sharedKey,
     };
 
-    // Primera solicitud: registra el abono
     const res1 = await registerCustomerPayment(paymentInput);
+
     expect(res1.payment).toBeDefined();
     expect(res1.remainingBalance).toBe('70.00');
 
-    // Segunda solicitud con la misma clave de idempotencia
     const res2 = await registerCustomerPayment(paymentInput);
+
     expect(res2.payment._id.toString()).toBe(res1.payment._id.toString());
     expect(res2.isDuplicate).toBe(true);
     expect(res2.remainingBalance).toBe('70.00');
 
-    // La base de datos debe contener EXACTAMENTE 1 pago
-    const count = await CustomerPayment.countDocuments({ idempotency_key: sharedKey });
+    const count = await CustomerPayment.countDocuments({
+      idempotency_key: sharedKey,
+    });
+
     expect(count).toBe(1);
 
-    const allPayments = await CustomerPayment.find({ sale_id: sale._id });
-    expect(allPayments.length).toBe(1);
+    const allPayments = await CustomerPayment.find({
+      sale_id: sale._id,
+    });
+
+    expect(allPayments).toHaveLength(1);
+
+    const movements = await CommissionMovement.find({
+      sale_id: sale._id,
+      type: CommissionMovementType.CREDIT_PAYMENT,
+    });
+
+    expect(movements).toHaveLength(1);
+    expect(movements[0].source_id.toString()).toBe(
+      res1.payment._id.toString(),
+    );
+    expect(movements[0].amount_usd.toString()).toBe('3');
   });
+
 
   it('Clave repetida con datos incompatibles: Se rechaza con InvalidPaymentError', async () => {
     const ctx = await createTestContext();
@@ -655,7 +725,6 @@ const sale = await createSale(ctx, { total_amount: '100.00' });
     const ctx = await createTestContext();
     const sale = await createSale(ctx, { total_amount: '100.00' });
 
-    // Se fuerza un fallo inmediatamente tras la creación del pago antes del commit
     await expect(
       registerCustomerPayment({
         saleId: sale._id.toString(),
@@ -668,16 +737,73 @@ const sale = await createSale(ctx, { total_amount: '100.00' });
         exchangeRateType: 'NO_APLICA',
         idempotencyKey: `idem-fail-${Date.now()}`,
         _testSimulateFailureAfterPayment: true,
-      })
+      }),
     ).rejects.toThrow('Simulated transaction failure after payment creation');
 
-    // VERIFICACIÓN DE ROLLBACK:
-    // No debe existir ningún registro de pago en la base de datos
-    const paymentsCount = await CustomerPayment.countDocuments({ sale_id: sale._id });
+    const paymentsCount = await CustomerPayment.countDocuments({
+      sale_id: sale._id,
+    });
+
     expect(paymentsCount).toBe(0);
 
-    // La venta debe continuar en pending y total_amount intacto
     const saleInDb = await Sale.findById(sale._id);
+
+    expect(saleInDb).not.toBeNull();
+    expect(saleInDb!.status).toBe('pending');
+    expect(saleInDb!.total_amount.toString()).toBe('100');
+  });
+
+  it('CREDIT_PAYMENT: revierte el abono si falla la creación de la comisión', async () => {
+    const ctx = await createTestContext();
+
+    const seller = await User.create({
+      name: 'Vendedor Rollback',
+      email: `seller_rollback_${Date.now()}@example.com`,
+      password: 'password123',
+      role: 'employee',
+      owner_id: new mongoose.Types.ObjectId(ctx.businessOwnerId),
+    });
+
+    const sale = await createSale(ctx, {
+      total_amount: '100.00',
+      sold_by: seller._id,
+      commission_percentage_snapshot: '10.00',
+      employee_name_snapshot: 'Vendedor Rollback',
+    });
+
+    const createSpy = vi
+      .spyOn(CommissionMovement, 'create')
+      .mockRejectedValueOnce(new Error('Commission ledger failure'));
+
+    try {
+      await expect(
+        registerCustomerPayment({
+          saleId: sale._id.toString(),
+          businessOwnerId: ctx.businessOwnerId,
+          actorId: ctx.actorId,
+          shiftId: ctx.shiftId,
+          amountReceived: '50.00',
+          currency: 'USD',
+          paymentMethod: 'Efectivo',
+          exchangeRateType: 'NO_APLICA',
+          idempotencyKey: `idem-commission-rollback-${Date.now()}`,
+        }),
+      ).rejects.toThrow('Commission ledger failure');
+    } finally {
+      createSpy.mockRestore();
+    }
+
+    expect(
+      await CustomerPayment.countDocuments({ sale_id: sale._id }),
+    ).toBe(0);
+
+    expect(
+      await CommissionMovement.countDocuments({ sale_id: sale._id }),
+    ).toBe(0);
+
+    const saleInDb = await Sale.findById(sale._id);
+
+    expect(saleInDb).not.toBeNull();
     expect(saleInDb!.status).toBe('pending');
     expect(saleInDb!.total_amount.toString()).toBe('100');
   });
@@ -994,5 +1120,60 @@ const sale = await createSale(ctx, { total_amount: '100.00' });
       }),
     ).rejects.toThrow('El turno de caja no corresponde al operador autenticado.');
   });
+
+  it('CREDIT_PAYMENT: atribuye la comisión al vendedor original, no al receptor del abono', async () => {
+    const ctx = await createTestContext();
+
+    // El vendedor es distinto del usuario que recibe el abono.
+    const seller = await User.create({
+      name: 'Vendedor Original',
+      email: `seller_${Date.now()}@example.com`,
+      password: 'password123',
+      role: 'employee',
+      owner_id: new mongoose.Types.ObjectId(ctx.businessOwnerId),
+      commission_percentage: mongoose.Types.Decimal128.fromString('10.00'),
+    });
+
+    const sale = await createSale(ctx, {
+      total_amount: '100.00',
+      sold_by: seller._id,
+      commission_percentage_snapshot: '10.00',
+      employee_name_snapshot: 'Vendedor Original',
+    });
+
+    const result = await registerCustomerPayment({
+      saleId: sale._id.toString(),
+      businessOwnerId: ctx.businessOwnerId,
+      actorId: ctx.actorId,
+      shiftId: ctx.shiftId,
+      amountReceived: '50.00',
+      currency: 'USD',
+      paymentMethod: 'Efectivo',
+      exchangeRateType: 'NO_APLICA',
+      idempotencyKey: `commission-payment-${Date.now()}`,
+    });
+
+    expect(result.payment).toBeDefined();
+
+    const movements = await CommissionMovement.find({
+      sale_id: sale._id,
+      type: CommissionMovementType.CREDIT_PAYMENT,
+    });
+
+    expect(movements).toHaveLength(1);
+
+    const movement = movements[0];
+
+    expect(movement.employee_id.toString()).toBe(seller._id.toString());
+    expect(movement.employee_name_snapshot).toBe('Vendedor Original');
+    expect(movement.created_by.toString()).toBe(ctx.actorId);
+    expect(movement.source_type).toBe(CommissionSourceType.PAYMENT);
+    expect(movement.source_id.toString()).toBe(result.payment._id.toString());
+    expect(movement.base_amount_usd.toString()).toBe('50');
+    expect(movement.commission_percentage.toString()).toBe('10');
+    expect(movement.amount_usd.toString()).toBe('5');
+  });
+
+
 });
 
