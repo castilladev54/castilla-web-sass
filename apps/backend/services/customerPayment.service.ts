@@ -89,6 +89,10 @@ export interface RegisterCustomerPaymentResult {
   payment: InstanceType<typeof CustomerPayment>;
   sale: any;
   remainingBalance: string;
+  commission: {
+    percentage: string;
+    amountUSD: string;
+  };
   isDuplicate?: boolean;
 }
 
@@ -337,10 +341,28 @@ export const registerCustomerPayment = async (
       );
       const remaining = saleTotal.minus(totalPaid);
 
+      const commissionMovement = await CommissionMovement.findOne({
+        business_owner_id: businessOwnerId,
+        source_type: CommissionSourceType.PAYMENT,
+        source_id: existingPayment._id,
+        type: CommissionMovementType.CREDIT_PAYMENT,
+      }).session(session);
+
+      const commissionPercentage =
+        commissionMovement?.commission_percentage?.toString() ??
+        currentSale.commission_percentage_snapshot?.toString() ??
+        '0';
+
       return {
         payment: existingPayment,
         sale: currentSale,
         remainingBalance: remaining.lte(0) ? '0.00' : remaining.toFixed(2),
+        commission: {
+          percentage: Big(commissionPercentage).toFixed(2),
+          amountUSD: commissionMovement
+            ? Big(commissionMovement.amount_usd.toString()).toFixed(2)
+            : '0.00',
+        },
         isDuplicate: true,
       };
     }
@@ -614,10 +636,28 @@ export const registerCustomerPayment = async (
       sale.status = 'completed';
     }
 
+    const commissionMovement = await CommissionMovement.findOne({
+      business_owner_id: businessOwnerId,
+      source_type: CommissionSourceType.PAYMENT,
+      source_id: payment._id,
+      type: CommissionMovementType.CREDIT_PAYMENT,
+    }).session(session);
+
+    const commissionPercentage =
+      commissionMovement?.commission_percentage?.toString() ??
+      sale.commission_percentage_snapshot?.toString() ??
+      '0';
+
     return {
       payment,
       sale,
       remainingBalance: remaining.toFixed(2),
+      commission: {
+        percentage: Big(commissionPercentage).toFixed(2),
+        amountUSD: commissionMovement
+          ? Big(commissionMovement.amount_usd.toString()).toFixed(2)
+          : '0.00',
+      },
     };
   });
 };

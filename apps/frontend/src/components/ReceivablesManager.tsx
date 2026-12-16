@@ -437,8 +437,8 @@ export default function ReceivablesManager() {
           aria-selected={activeTab === 'pending'}
           onClick={() => handleTabChange('pending')}
           className={`px-5 py-3 rounded-xl text-sm font-medium transition-colors ${activeTab === 'pending'
-              ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
-              : 'bg-white/5 text-gray-400 border border-white/10 hover:bg-white/10'
+            ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+            : 'bg-white/5 text-gray-400 border border-white/10 hover:bg-white/10'
             }`}
         >
           Pendientes
@@ -450,8 +450,8 @@ export default function ReceivablesManager() {
           aria-selected={activeTab === 'completed'}
           onClick={() => handleTabChange('completed')}
           className={`px-5 py-3 rounded-xl text-sm font-medium transition-colors ${activeTab === 'completed'
-              ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-              : 'bg-white/5 text-gray-400 border border-white/10 hover:bg-white/10'
+            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+            : 'bg-white/5 text-gray-400 border border-white/10 hover:bg-white/10'
             }`}
         >
           Saldadas
@@ -656,96 +656,105 @@ export default function ReceivablesManager() {
         {paymentReceipt && (
           <div className="space-y-5">
             <div ref={receiptPrintRef} className="space-y-5">
-            {paymentReceipt.response.isDuplicate && (
-              <div
-                role="status"
-                className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-white"
-              >
-                Este abono ya estaba registrado. Se recuperó su confirmación; no se creó otro pago.
-              </div>
-            )}
-
-            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-center">
-              <p className="text-sm text-white">
-                {paymentReceipt.response.isDuplicate
-                  ? 'Abono previamente registrado'
-                  : 'Abono confirmado'}
-              </p>
-              <p className="mt-1 text-2xl font-bold text-white receipt-amount">
-                {formatUSD(paymentReceipt.response.payment.amount_applied_usd)}
-              </p>
-              <p className="text-xs text-white">
-                Aplicado a la deuda en USD
-              </p>
-            </div>
-
-            <div className="space-y-3 text-sm">
-              <div className="flex justify-between gap-4">
-                <span className="text-white">Cliente</span>
-                <span className="text-right font-medium text-white">
-                  {paymentReceipt.customerName}
-                </span>
-              </div>
-
-              <div className="flex justify-between gap-4">
-                <span className="text-white">Referencia</span>
-                <span className="text-right font-mono text-xs text-white">
-                  {paymentReceipt.response.payment._id}
-                </span>
-              </div>
-
-              <div className="flex justify-between gap-4">
-                <span className="text-white">Fecha</span>
-                <span className="text-right text-white">
-                  {new Date(paymentReceipt.response.payment.date).toLocaleString('es-VE')}
-                </span>
-              </div>
-
-              <div className="flex justify-between gap-4">
-                <span className="text-white">Importe recibido</span>
-                <span className="text-right font-semibold text-white">
-                  {new Intl.NumberFormat('es-VE', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  }).format(Number(paymentReceipt.response.payment.amount_received))}
-                  {' '}
-                  {paymentReceipt.response.payment.currency}
-                </span>
-              </div>
-
-              <div className="flex justify-between gap-4">
-                <span className="text-white">Método de pago</span>
-                <span className="text-right text-white">
-                  {paymentReceipt.response.payment.payment_method}
-                </span>
-              </div>
-
-              {paymentReceipt.response.payment.currency === 'VES' && (
-                <>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-white">Tasa aplicada</span>
-                    <span className="text-right text-white">
-                      {paymentReceipt.response.payment.exchange_rate ?? 'No disponible'} Bs/USD
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-white">Tipo de tasa</span>
-                    <span className="text-right text-white">
-                      {paymentReceipt.response.payment.exchange_rate_type}
-                    </span>
-                  </div>
-                </>
+              {paymentReceipt.response.isDuplicate && (
+                <div
+                  role="status"
+                  className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-white"
+                >
+                  Este abono ya estaba registrado. Se recuperó su confirmación; no se creó otro pago.
+                </div>
               )}
-            </div>
 
-            <div className="flex justify-between gap-4 border-t border-white/10 pt-4">
-              <span className="font-medium text-white">
-                Saldo pendiente
-              </span>
-              <span className="font-bold text-white">
-                {formatUSD(paymentReceipt.response.remainingBalance)}
-              </span>
-            </div>
+              <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-center">
+                <p className="text-sm text-white">
+                  {paymentReceipt.response.isDuplicate
+                    ? 'Abono previamente registrado'
+                    : 'Abono confirmado'}
+                </p>
+                <p className="mt-1 text-2xl font-bold text-white receipt-amount">
+                  {formatUSD(paymentReceipt.response.payment.amount_applied_usd)}
+                </p>
+                <p className="text-xs text-white">
+                  Aplicado a la deuda en USD
+                </p>
+              </div>
+
+              <div className="space-y-3 text-sm">
+                <div className="flex justify-between gap-4">
+                  <span className="text-white">Cliente</span>
+                  <span className="text-right font-medium text-white">
+                    {paymentReceipt.customerName}
+                  </span>
+                </div>
+
+                <div className="flex justify-between gap-4">
+                  <span className="text-white">Referencia</span>
+                  <span className="text-right font-mono text-xs text-white">
+                    {paymentReceipt.response.payment._id}
+                  </span>
+                </div>
+
+                <div className="flex justify-between gap-4">
+                  <span className="text-white">Fecha</span>
+                  <span className="text-right text-white">
+                    {new Date(paymentReceipt.response.payment.date).toLocaleString('es-VE')}
+                  </span>
+                </div>
+
+                <div className="flex justify-between gap-4">
+                  <span className="text-white">Importe recibido</span>
+                  <span className="text-right font-semibold text-white">
+                    {new Intl.NumberFormat('es-VE', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    }).format(Number(paymentReceipt.response.payment.amount_received))}
+                    {' '}
+                    {paymentReceipt.response.payment.currency}
+                  </span>
+                </div>
+
+                <div className="flex justify-between gap-4">
+                  <span className="text-white">Método de pago</span>
+                  <span className="text-right text-white">
+                    {paymentReceipt.response.payment.payment_method}
+                  </span>
+                </div>
+
+                <div className="flex justify-between gap-4">
+                  <span className="text-white">Comisión del vendedor</span>
+                  <span className="text-right font-semibold text-white">
+                    {formatUSD(paymentReceipt.response.commission.amountUSD)}
+                    {' '}
+                    ({paymentReceipt.response.commission.percentage}%)
+                  </span>
+                </div>
+
+                {paymentReceipt.response.payment.currency === 'VES' && (
+                  <>
+                    <div className="flex justify-between gap-4">
+                      <span className="text-white">Tasa aplicada</span>
+                      <span className="text-right text-white">
+                        {paymentReceipt.response.payment.exchange_rate ?? 'No disponible'} Bs/USD
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span className="text-white">Tipo de tasa</span>
+                      <span className="text-right text-white">
+                        {paymentReceipt.response.payment.exchange_rate_type}
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="flex justify-between gap-4 border-t border-white/10 pt-4">
+                <span className="font-medium text-white">
+                  Saldo pendiente
+                </span>
+                <span className="font-bold text-white">
+                  {formatUSD(paymentReceipt.response.remainingBalance)}
+                </span>
+              </div>
 
             </div>
 

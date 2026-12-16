@@ -93,6 +93,10 @@ export interface RegisterCustomerPaymentResponse {
   payment: RegisterCustomerPaymentRecord;
   sale: Sale;
   remainingBalance: string;
+  commission: {
+    percentage: string;
+    amountUSD: string;
+  };
   isDuplicate: boolean;
 }
 

@@ -537,6 +537,10 @@ describe('CustomerPayment Service — Pruebas del Servicio', () => {
     expect(result.payment.exchange_rate_type).toBe('COMERCIAL');
     expect(result.payment.amount_applied_usd.toString()).toBe('20');
     expect(result.remainingBalance).toBe('80.00');
+    expect(result.commission).toEqual({
+      percentage: '10.00',
+      amountUSD: '2.00',
+    });
 
     const paymentInDb = await CustomerPayment.findById(result.payment._id);
     expect(paymentInDb!.amount_applied_usd.toString()).toBe('20');
@@ -640,11 +644,20 @@ describe('CustomerPayment Service — Pruebas del Servicio', () => {
     expect(res1.payment).toBeDefined();
     expect(res1.remainingBalance).toBe('70.00');
 
+    expect(res1.commission).toEqual({
+      percentage: '10.00',
+      amountUSD: '3.00',
+    });
+
     const res2 = await registerCustomerPayment(paymentInput);
 
     expect(res2.payment._id.toString()).toBe(res1.payment._id.toString());
     expect(res2.isDuplicate).toBe(true);
     expect(res2.remainingBalance).toBe('70.00');
+    expect(res2.commission).toEqual({
+      percentage: '10.00',
+      amountUSD: '3.00',
+    });
 
     const count = await CustomerPayment.countDocuments({
       idempotency_key: sharedKey,
@@ -1154,6 +1167,10 @@ describe('CustomerPayment Service — Pruebas del Servicio', () => {
     });
 
     expect(result.payment).toBeDefined();
+    expect(result.commission).toEqual({
+      percentage: '10.00',
+      amountUSD: '5.00',
+    });
 
     const movements = await CommissionMovement.find({
       sale_id: sale._id,

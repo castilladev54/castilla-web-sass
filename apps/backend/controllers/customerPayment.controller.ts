@@ -61,6 +61,7 @@ export const registerCustomerPayment = async (
     payment: result.payment,
     sale: result.sale,
     remainingBalance: result.remainingBalance,
+    commission: result.commission,
     isDuplicate: Boolean(result.isDuplicate),
   };
 };
