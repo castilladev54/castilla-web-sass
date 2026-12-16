@@ -383,4 +383,80 @@ describe('ReceivablesManager', () => {
       idempotencyKey: expect.any(String),
     });
   });
+    it('reintenta un abono VES incierto con el mismo payload y sin consultar otra vez la tasa', async () => {
+    const networkError = Object.assign(
+      new Error('Network Error'),
+      { isAxiosError: true },
+    );
+
+    mockMutateAsync
+      .mockRejectedValueOnce(networkError)
+      .mockResolvedValueOnce({ success: true });
+
+    const mockRateRefetch = vi.fn().mockResolvedValue({
+      data: {
+        rate: '450.00',
+        is_manual_override: true,
+      },
+      error: null,
+    });
+
+    vi.mocked(useExchangeRateQuery).mockReturnValue({
+      refetch: mockRateRefetch,
+    } as unknown as ReturnType<typeof useExchangeRateQuery>);
+
+    render(<ReceivablesManager />);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Registrar abono' }),
+    );
+
+    fireEvent.change(screen.getByLabelText('Moneda recibida'), {
+      target: { value: 'VES' },
+    });
+
+    fireEvent.change(screen.getByLabelText('Importe recibido'), {
+      target: { value: '10.123,56' },
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Confirmar abono' }),
+    );
+
+    expect(
+      await screen.findByText(
+        'No se pudo confirmar el resultado del abono. Reintenta sin modificar los datos.',
+      ),
+    ).not.toBeNull();
+
+    const amountInput = screen.getByLabelText('Importe recibido');
+    const currencySelect = screen.getByLabelText('Moneda recibida');
+    const retryButton = screen.getByRole('button', {
+      name: 'Reintentar abono',
+    });
+
+    expect((amountInput as HTMLInputElement).disabled).toBe(true);
+    expect((currencySelect as HTMLSelectElement).disabled).toBe(true);
+    expect((retryButton as HTMLButtonElement).disabled).toBe(false);
+    expect(mockRateRefetch).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(retryButton);
+
+    await waitFor(() => {
+      expect(mockMutateAsync).toHaveBeenCalledTimes(2);
+    });
+
+    expect(mockMutateAsync.mock.calls[1]?.[0]).toEqual(
+      mockMutateAsync.mock.calls[0]?.[0],
+    );
+
+    expect(mockRateRefetch).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('heading', { name: 'Registrar abono' }),
+      ).toBeNull();
+    });
+  });
+
 });

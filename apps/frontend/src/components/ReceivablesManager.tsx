@@ -11,6 +11,7 @@ import {
   useSalesQuery,
   useRegisterCustomerPayment,
   type CustomerPaymentMethod,
+  type RegisterCustomerPaymentPayload,
 } from '../hooks/queries/useSaleQueries';
 import { useExchangeRateQuery } from '../hooks/queries/useExchangeRateQueries';
 
@@ -80,10 +81,11 @@ export default function ReceivablesManager() {
     useState<CustomerPaymentMethod>('Efectivo');
   const [paymentError, setPaymentError] = useState('');
 
-  const idempotencyKeyRef = useRef<{
-    fingerprint: string;
-    key: string;
-  } | null>(null);
+  const pendingPaymentRef =
+    useRef<RegisterCustomerPaymentPayload | null>(null);
+
+  const [hasUncertainPayment, setHasUncertainPayment] =
+    useState(false);
 
   const salesQuery = useSalesQuery({
     page,
@@ -102,6 +104,7 @@ export default function ReceivablesManager() {
   const isPaymentPending = paymentMutation.isPending;
 
   const handleTabChange = (tab: ReceivableTab) => {
+    if (hasUncertainPayment || isPaymentPending) return;
     setActiveTab(tab);
     setPage(1);
     setSelectedSale(null);
@@ -109,6 +112,7 @@ export default function ReceivablesManager() {
   };
 
   const openPaymentModal = (sale: ReceivableSale) => {
+    if (hasUncertainPayment || isPaymentPending) return;
     setSelectedSale(sale);
     setAmountReceived('');
     setCurrency('USD');
@@ -117,7 +121,7 @@ export default function ReceivablesManager() {
   };
 
   const closePaymentModal = () => {
-    if (isPaymentPending) return;
+    if (isPaymentPending || hasUncertainPayment) return;
 
     setSelectedSale(null);
     setAmountReceived('');
@@ -129,109 +133,110 @@ export default function ReceivablesManager() {
   ) => {
     event.preventDefault();
 
-    if (!selectedSale) return;
+    if (!selectedSale || isPaymentPending) return;
 
-    // Validación de formato. El backend sigue siendo responsable
-    // de validar el importe, el saldo y las reglas financieras.
-    const rawAmount = amountReceived.trim();
-    let normalizedAmount = rawAmount;
+    let payload = pendingPaymentRef.current;
 
-    if (currency === 'VES') {
-      // Formato venezolano: 10,50 | 1.234,56 | 1.234.567,89
-      const venezuelanFormat = /^\d{1,3}(?:\.\d{3})*,\d{2}$/;
-
-      if (!venezuelanFormat.test(rawAmount)) {
-        setPaymentError(
-          'Ingresa un importe en formato venezolano. Ejemplo: 10.123,56.',
-        );
-        return;
-      }
-
-      // Convertir a formato decimal canónico para el backend.
-      normalizedAmount = rawAmount
-        .replace(/\./g, '')
-        .replace(',', '.');
-    } else {
-      // USD conserva exactamente la validación anterior.
-      if (
-        !/^\d+(\.\d{1,2})?$/.test(rawAmount) ||
-        !/[1-9]/.test(rawAmount)
-      ) {
-        setPaymentError(
-          'Ingresa un importe mayor que cero con máximo dos decimales.',
-        );
-        return;
-      }
-    }
-
-    if (!/[1-9]/.test(normalizedAmount)) {
-      setPaymentError('El importe debe ser mayor que cero.');
-      return;
-    }
-
-    setPaymentError('');
-
-    try {
-      let exchangeRate: string | undefined;
-      const exchangeRateType =
-        currency === 'VES' ? 'COMERCIAL' : 'NO_APLICA';
+    if (!payload) {
+      const rawAmount = amountReceived.trim();
+      let normalizedAmount = rawAmount;
 
       if (currency === 'VES') {
-        const rateResult = await exchangeRateQuery.refetch();
+        const venezuelanFormat = /^\d{1,3}(?:\.\d{3})*,\d{2}$/;
 
-        if (rateResult.error) {
-          throw rateResult.error;
-        }
-
-        if (
-          !rateResult.data ||
-          !rateResult.data.is_manual_override
-        ) {
-          throw new Error(
-            'No existe una tasa comercial vigente. Actualiza la tasa antes de registrar el abono.',
+        if (!venezuelanFormat.test(rawAmount)) {
+          setPaymentError(
+            'Ingresa un importe en formato venezolano. Ejemplo: 10.123,56.',
           );
+          return;
         }
 
-        exchangeRate = rateResult.data.rate;
+        normalizedAmount = rawAmount
+          .replace(/\./g, '')
+          .replace(',', '.');
+      } else {
+        if (
+          !/^\d+(\.\d{1,2})?$/.test(rawAmount) ||
+          !/[1-9]/.test(rawAmount)
+        ) {
+          setPaymentError(
+            'Ingresa un importe mayor que cero con máximo dos decimales.',
+          );
+          return;
+        }
       }
 
-      // La misma combinación de datos conserva la misma clave
-      // cuando el usuario reintenta una solicitud fallida.
-      const fingerprint = [
-        selectedSale._id,
-        normalizedAmount,
-        currency,
-        paymentMethod,
-        exchangeRate ?? '',
-      ].join('|');
+      if (!/[1-9]/.test(normalizedAmount)) {
+        setPaymentError('El importe debe ser mayor que cero.');
+        return;
+      }
 
-      if (
-        !idempotencyKeyRef.current ||
-        idempotencyKeyRef.current.fingerprint !== fingerprint
-      ) {
-        idempotencyKeyRef.current = {
-          fingerprint,
-          key: crypto.randomUUID(),
+      setPaymentError('');
+
+      try {
+        let exchangeRate: string | undefined;
+        const exchangeRateType =
+          currency === 'VES' ? 'COMERCIAL' : 'NO_APLICA';
+
+        if (currency === 'VES') {
+          const rateResult = await exchangeRateQuery.refetch();
+
+          if (rateResult.error) throw rateResult.error;
+
+          if (
+            !rateResult.data ||
+            !rateResult.data.is_manual_override
+          ) {
+            throw new Error(
+              'No existe una tasa comercial vigente. Actualiza la tasa antes de registrar el abono.',
+            );
+          }
+
+          exchangeRate = rateResult.data.rate;
+        }
+
+        payload = {
+          saleId: selectedSale._id,
+          amountReceived: normalizedAmount,
+          currency,
+          paymentMethod,
+          exchangeRate,
+          exchangeRateType,
+          idempotencyKey: crypto.randomUUID(),
         };
+
+        pendingPaymentRef.current = payload;
+      } catch (error: unknown) {
+        setPaymentError(getPaymentError(error));
+        return;
       }
+    }
 
-      await paymentMutation.mutateAsync({
-        saleId: selectedSale._id,
-        amountReceived: normalizedAmount,
-        currency,
-        paymentMethod,
-        exchangeRate,
-        exchangeRateType,
-        idempotencyKey: idempotencyKeyRef.current.key,
-      });
+    try {
+      await paymentMutation.mutateAsync(payload);
 
-      // Solo se elimina la clave después de confirmar el éxito.
-      idempotencyKeyRef.current = null;
+      pendingPaymentRef.current = null;
+      setHasUncertainPayment(false);
       setSelectedSale(null);
       setAmountReceived('');
       setPaymentError('');
     } catch (error: unknown) {
-      setPaymentError(getPaymentError(error));
+      const uncertain =
+        !isAxiosError(error) ||
+        !error.response ||
+        error.response.status === 408 ||
+        error.response.status >= 500;
+
+      if (uncertain) {
+        setHasUncertainPayment(true);
+        setPaymentError(
+          'No se pudo confirmar el resultado del abono. Reintenta sin modificar los datos.',
+        );
+      } else {
+        pendingPaymentRef.current = null;
+        setHasUncertainPayment(false);
+        setPaymentError(getPaymentError(error));
+      }
     }
   };
 
@@ -285,7 +290,8 @@ export default function ReceivablesManager() {
           <button
             type="button"
             onClick={() => openPaymentModal(sale)}
-            className="px-3 py-2 rounded-lg bg-orange-500/15 text-orange-400 hover:bg-orange-500/25 transition-colors text-sm font-medium"
+            disabled={isPaymentPending || hasUncertainPayment}
+            className="px-3 py-2 rounded-lg bg-orange-500/15 disabled:opacity-50 text-orange-400 hover:bg-orange-500/25 transition-colors text-sm font-medium"
           >
             Registrar abono
           </button>
@@ -393,7 +399,11 @@ export default function ReceivablesManager() {
 
       <Modal
         isOpen={Boolean(selectedSale)}
-        onClose={isPaymentPending ? () => {} : closePaymentModal}
+        onClose={
+          isPaymentPending || hasUncertainPayment
+            ? () => {}
+            : closePaymentModal
+        }
         title="Registrar abono"
         icon={<CreditCard className="text-orange-400" size={22} />}
       >
@@ -432,7 +442,7 @@ export default function ReceivablesManager() {
                   setAmountReceived(event.target.value)
                 }
                 placeholder={currency === 'VES' ? '0,00' : '0.00'}
-                disabled={isPaymentPending}
+                disabled={isPaymentPending || hasUncertainPayment}
                 className="w-full rounded-lg bg-white/5 border border-white/10 px-4 py-3 text-white outline-none focus:border-orange-400 disabled:opacity-50"
               />
             </div>
@@ -450,7 +460,7 @@ export default function ReceivablesManager() {
                 onChange={(event) =>
                   setCurrency(event.target.value as 'USD' | 'VES')
                 }
-                disabled={isPaymentPending}
+                disabled={isPaymentPending || hasUncertainPayment}
                 className="w-full rounded-lg bg-[#252532] border border-white/10 px-4 py-3 text-white outline-none focus:border-orange-400"
               >
                 <option value="USD">Dólares (USD)</option>
@@ -473,7 +483,7 @@ export default function ReceivablesManager() {
                     event.target.value as CustomerPaymentMethod,
                   )
                 }
-                disabled={isPaymentPending}
+                disabled={isPaymentPending || hasUncertainPayment}
                 className="w-full rounded-lg bg-[#252532] border border-white/10 px-4 py-3 text-white outline-none focus:border-orange-400"
               >
                 {PAYMENT_METHODS.map((method) => (
@@ -504,7 +514,7 @@ export default function ReceivablesManager() {
               <button
                 type="button"
                 onClick={closePaymentModal}
-                disabled={isPaymentPending}
+                disabled={isPaymentPending || hasUncertainPayment}
                 className="px-4 py-2 rounded-lg border border-white/10 text-gray-300 hover:bg-white/5 disabled:opacity-50"
               >
                 Cancelar
@@ -521,7 +531,9 @@ export default function ReceivablesManager() {
                     Registrando...
                   </>
                 ) : (
-                  'Confirmar abono'
+                  hasUncertainPayment
+                    ? 'Reintentar abono'
+                    : 'Confirmar abono'
                 )}
               </button>
             </div>
