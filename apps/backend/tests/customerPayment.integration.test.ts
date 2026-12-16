@@ -18,6 +18,7 @@ import { Customer } from '../models/Customer.js';
 import { CashShift } from '../models/CashShift.model.js';
 import { Sale } from '../models/Sale.js';
 import { CustomerPayment } from '../models/CustomerPayment.js';
+import { CommissionMovement } from '../models/CommissionMovement.js';
 
 import { getAuthHeadersForUser } from './helpers/auth.js';
 
@@ -42,8 +43,32 @@ vi.mock('../lib/redis.js', () => ({
     incr: vi.fn(async () => 1),
     expire: vi.fn(async () => 1),
   },
+
   bumpCacheVersion: vi.fn(async () => undefined),
   getCacheVersion: vi.fn(async () => 1),
+
+  buildPaginatedKey: vi.fn(
+    (
+      prefix: string,
+      version: number,
+      page: number,
+      limit: number,
+      userId: string,
+    ) => `${prefix}:v${version}:p${page}:l${limit}:${userId}`,
+  ),
+
+  getOrSetCache: vi.fn(
+    async (
+      _key: string,
+      factory: () => Promise<unknown>,
+    ) => ({
+      data: await factory(),
+      fromCache: false,
+    }),
+  ),
+
+  invalidateCache: vi.fn(async () => undefined),
+  bumpBranchCacheVersion: vi.fn(async () => undefined),
 }));
 
 let mongoReplSet: MongoMemoryReplSet;
@@ -56,6 +81,7 @@ let authHeaders: Record<string, string>;
 
 const clearCollections = async () => {
   await Promise.all([
+    CommissionMovement.deleteMany({}),
     CustomerPayment.deleteMany({}),
     Sale.deleteMany({}),
     CashShift.deleteMany({}),
@@ -551,5 +577,78 @@ describe('CustomerPayment — integración HTTP', () => {
       sale_id: sale._id,
     });
     expect(paymentCount).toBe(0);
+  });
+  it("devuelve un historial vacío cuando la venta no tiene abonos", async () => {
+    const ctx = await createContext();
+    const shiftId = await openShift(ctx);
+    const sale = await createPendingSale({ ...ctx, shiftId });
+
+    const response = await request(app)
+      .get(`/api/sales/${sale._id}/payments`)
+      .set(authHeaders);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ success: true, payments: [] });
+  });
+  it('devuelve los snapshots históricos de comisión en el GET de ventas a crédito', async () => {
+    const ctx = await createContext();
+    const shiftId = await openShift(ctx);
+
+    const sale = await createPendingSale({ ...ctx, shiftId });
+
+    // Simulamos una venta que ya tiene su atribución histórica congelada.
+    await Sale.updateOne(
+      { _id: sale._id },
+      {
+        $set: {
+          sold_by: new mongoose.Types.ObjectId(ctx.actorId),
+          commission_percentage_snapshot:
+            mongoose.Types.Decimal128.fromString('10.00'),
+          employee_name_snapshot: 'Cashier Integration',
+        },
+      },
+    );
+
+    const firstPayment = await paymentRequest(
+      ctx.branchId,
+      sale._id.toString(),
+      crypto.randomUUID(),
+      '40.00',
+    );
+
+    expect(firstPayment.status).toBe(201);
+
+    const secondPayment = await paymentRequest(
+      ctx.branchId,
+      sale._id.toString(),
+      crypto.randomUUID(),
+      '60.00',
+    );
+
+    expect(secondPayment.status).toBe(201);
+    expect(Number(secondPayment.body.remainingBalance)).toBe(0);
+
+    const response = await request(app)
+      .get('/api/sales?status=completed&is_credit_sale=true')
+      .set({
+        ...authHeaders,
+        'x-branch-id': ctx.branchId,
+      });
+
+    expect(response.status).toBe(200);
+
+    const returnedSale = response.body.sales.find(
+      (item: any) => item._id === sale._id.toString(),
+    );
+
+    expect(returnedSale).toBeDefined();
+    expect(String(returnedSale.commission_percentage_snapshot)).toBe('10.00');
+    expect(returnedSale.employee_name_snapshot).toBe('Cashier Integration');
+    expect(
+      String(returnedSale.sold_by?._id ?? returnedSale.sold_by),
+    ).toBe(ctx.actorId);
+
+    expect(returnedSale.paid_amount).toBe('100.00');
+    expect(returnedSale.remaining_balance).toBe('0.00');
   });
 });

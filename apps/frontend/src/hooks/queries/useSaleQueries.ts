@@ -24,6 +24,8 @@ export const saleKeys = {
   all: (branchId: string | null) => ['sales', branchId] as const,
   lists: (branchId: string | null) => [...saleKeys.all(branchId), 'list'] as const,
   list: (branchId: string | null, filters: SaleQueryFilters) => [...saleKeys.lists(branchId), filters] as const,
+  paymentHistory: (branchId: string | null, saleId: SaleId | null) =>
+  [...saleKeys.all(branchId), 'payment-history', saleId] as const,
 };
 
 // ─── Tipos de Payload ─────────────────────────────────────────────────────────
@@ -98,6 +100,22 @@ export interface RegisterCustomerPaymentResponse {
     amountUSD: string;
   };
   isDuplicate: boolean;
+}
+
+export interface CustomerPaymentHistoryItem {
+  id: string;
+  date: string;
+  amountReceived: string;
+  currency: 'USD' | 'VES';
+  amountAppliedUSD: string;
+  exchangeRate: string | null;
+  exchangeRateType: 'BCV' | 'COMERCIAL' | 'NO_APLICA';
+  paymentMethod: CustomerPaymentMethod;
+  commission: {
+    employeeName: string;
+    percentage: string;
+    amountUSD: string;
+  } | null;
 }
 
 export interface SaleQueryFilters {
@@ -254,7 +272,28 @@ export function useUpdateSale() {
   });
 }
 
+export function useCustomerPaymentHistory(saleId: SaleId | null) {
+  const activeBranchId = useAuthStore((s) => s.activeBranchId);
 
+  return useQuery<CustomerPaymentHistoryItem[]>({
+    queryKey: saleKeys.paymentHistory(activeBranchId, saleId),
+
+    queryFn: async ({ signal }) => {
+      if (!saleId) {
+        throw new Error('No se proporcionó el ID de la venta.');
+      }
+
+      const res = await API.get(`/sales/${saleId}/payments`, {
+        signal,
+      });
+
+      return res.data.payments as CustomerPaymentHistoryItem[];
+    },
+
+    enabled: Boolean(saleId),
+    staleTime: 30_000,
+  });
+}
 
 export function useRegisterCustomerPayment() {
   const qc = useQueryClient();

@@ -65,3 +65,31 @@ export const registerCustomerPayment = async (
     isDuplicate: Boolean(result.isDuplicate),
   };
 };
+
+export const getCustomerPaymentHistory = async (
+  req: Request,
+  res: Response,
+  next: import("express").NextFunction,
+): Promise<void> => {
+  try {
+    const saleId = req.params.id;
+
+    if (typeof saleId !== "string" || !saleId.trim()) {
+      const error: any = new Error("El ID de la venta no es válido.");
+      error.status = 400;
+      throw error;
+    }
+
+    const payments = await customerPaymentService.getPaymentHistory(
+      saleId,
+      String(req.businessOwnerId),
+    );
+
+    res.status(200).json({
+      success: true,
+      payments,
+    });
+  } catch (error) {
+    next(error);
+  }
+};

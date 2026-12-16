@@ -666,6 +666,65 @@ export class CustomerPaymentService {
   public async registerPayment(input: RegisterCustomerPaymentInput) {
     return registerCustomerPayment(input);
   }
+
+  public async getPaymentHistory(
+    saleId: string,
+    businessOwnerId: string,
+  ) {
+    const sale = await Sale.findOne({
+      _id: saleId,
+      business_owner_id: businessOwnerId,
+    }).select('_id').lean();
+
+    if (!sale) {
+      throw new SaleNotFoundError();
+    }
+
+    const payments = await CustomerPayment.find({
+      sale_id: sale._id,
+      business_owner_id: businessOwnerId,
+    })
+      .sort({ date: -1, _id: -1 })
+      .lean();
+
+    if (payments.length === 0) {
+      return [];
+    }
+
+    const paymentIds = payments.map((payment) => payment._id);
+
+    const movements = await CommissionMovement.find({
+      business_owner_id: businessOwnerId,
+      sale_id: sale._id,
+      source_type: CommissionSourceType.PAYMENT,
+      type: CommissionMovementType.CREDIT_PAYMENT,
+      source_id: { $in: paymentIds },
+    }).lean();
+
+    const commissionByPaymentId = new Map(
+      movements.map((movement) => [
+        movement.source_id.toString(),
+        {
+          employeeName: movement.employee_name_snapshot,
+          percentage: movement.commission_percentage.toString(),
+          amountUSD: movement.amount_usd.toString(),
+        },
+      ]),
+    );
+
+    return payments.map((payment) => ({
+      id: payment._id.toString(),
+      date: payment.date,
+      amountReceived: payment.amount_received.toString(),
+      currency: payment.currency,
+      amountAppliedUSD: payment.amount_applied_usd.toString(),
+      exchangeRate: payment.exchange_rate?.toString() ?? null,
+      exchangeRateType: payment.exchange_rate_type,
+      paymentMethod: payment.payment_method,
+      commission:
+        commissionByPaymentId.get(payment._id.toString()) ?? null,
+    }));
+  }
 }
 
 export const customerPaymentService = new CustomerPaymentService();

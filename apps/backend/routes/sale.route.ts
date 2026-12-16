@@ -14,7 +14,10 @@ import {
     ensureCashShiftOpen,
     attachOpenCashShiftIfExists
 } from '../middleware/ensureCashShiftOpen.js';
-import { registerCustomerPayment } from '../controllers/customerPayment.controller.js';
+import {
+  registerCustomerPayment,
+  getCustomerPaymentHistory,
+} from '../controllers/customerPayment.controller.js';
 import { registerCustomerPaymentSchema } from '../validations/customerPayment.validation.js';
 
 const router = express.Router();
@@ -34,6 +37,11 @@ router.post(
     attachOpenCashShiftIfExists,
     validate(registerCustomerPaymentSchema),
     withIdempotency(registerCustomerPayment),
+);
+router.get(
+  '/:id/payments',
+  validate(saleIdSchema),
+  getCustomerPaymentHistory,
 );
 
 export default router;
