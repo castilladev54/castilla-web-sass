@@ -720,13 +720,27 @@ export default function ReceivablesManager() {
                   </span>
                 </div>
 
-                <div className="flex justify-between gap-4">
-                  <span className="text-white">Comisión del vendedor</span>
-                  <span className="text-right font-semibold text-white">
-                    {formatUSD(paymentReceipt.response.commission.amountUSD)}
-                    {' '}
-                    ({paymentReceipt.response.commission.percentage}%)
-                  </span>
+                <div className="space-y-2 border-t border-white/10 pt-3">
+                  <div className="flex justify-between gap-4">
+                    <span className="text-white">Base del abono</span>
+                    <span className="text-right text-white">
+                      {formatUSD(paymentReceipt.response.payment.amount_applied_usd)}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between gap-4">
+                    <span className="text-white">Porcentaje de comisión</span>
+                    <span className="text-right text-white">
+                      {paymentReceipt.response.commission.percentage}%
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between gap-4">
+                    <span className="font-semibold text-white">Comisión generada</span>
+                    <span className="text-right font-bold text-emerald-400">
+                      {formatUSD(paymentReceipt.response.commission.amountUSD)}
+                    </span>
+                  </div>
                 </div>
 
                 {paymentReceipt.response.payment.currency === 'VES' && (

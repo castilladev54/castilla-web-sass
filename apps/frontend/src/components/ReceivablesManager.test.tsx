@@ -84,6 +84,15 @@ function createPaymentResponse(options: {
     isDuplicate = false,
   } = options;
 
+  const amountParts = amountAppliedUsd.split('.');
+  const amountCents =
+    BigInt(amountParts[0] || '0') * 100n +
+    BigInt((amountParts[1] || '').padEnd(2, '0').slice(0, 2));
+
+  const commissionCents = (amountCents * 850n + 5000n) / 10000n;
+  const commissionAmountUSD =
+    `${commissionCents / 100n}.${(commissionCents % 100n).toString().padStart(2, '0')}`;
+
   const date = '2026-12-16T04:47:29.248Z';
 
   return {
@@ -109,6 +118,10 @@ function createPaymentResponse(options: {
     },
     sale,
     remainingBalance,
+    commission: {
+      percentage: '8.50',
+      amountUSD: commissionAmountUSD,
+    },
     isDuplicate,
   };
 }
@@ -325,6 +338,17 @@ describe('ReceivablesManager', () => {
     const receiptDialog = receiptHeading.closest('dialog');
 
     expect(receiptDialog).not.toBeNull();
+
+    const receipt = within(receiptDialog as HTMLElement);
+
+    const baseRow = receipt.getByText('Base del abono').parentElement;
+    expect(baseRow?.textContent).toContain('$25.50');
+
+    const percentageRow = receipt.getByText('Porcentaje de comisión').parentElement;
+    expect(percentageRow?.textContent?.replace(/\s/g, '')).toContain('8.50%');
+
+    const commissionRow = receipt.getByText('Comisión generada').parentElement;
+    expect(commissionRow?.textContent).toContain('$2.17');
 
     expect(
       within(receiptDialog as HTMLElement).getByText('Cliente de prueba'),
