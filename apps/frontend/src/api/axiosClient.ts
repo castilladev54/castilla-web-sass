@@ -59,7 +59,7 @@ export const api = axios.create({
  */
 api.interceptors.request.use(
   (config) => {
-    console.log('[HTTP] request', { url: config.url, authorization: config.headers?.Authorization });
+    
     const authState = useAuthStore.getState();
     const { activeBranchId, token } = authState;
 
@@ -92,11 +92,11 @@ api.interceptors.request.use(
  */
 api.interceptors.response.use(
   (response) => {
-  console.log('[HTTP] response', { url: response.config?.url, status: response.status });
+  
   return response;
 },
   async (error: AxiosError) => {
-    console.log('[HTTP] error', { url: error.config?.url, status: error.response?.status });
+    
   const originalRequest = error.config;
     if (!originalRequest) return Promise.reject(error);
 
@@ -140,9 +140,9 @@ api.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        console.log('[AUTH] refresh started');
+      
         const res = await api.post<RefreshTokenResponse>('/auth/refresh');
-        console.log('[AUTH] refresh response', res.data);
+       
         const newToken = res.data.token;
 
         useAuthStore.getState().actions.updateToken(newToken);
@@ -150,13 +150,7 @@ api.interceptors.response.use(
         originalRequest.headers['Authorization'] = `Bearer ${newToken}`;
 
         processQueue(null, newToken);
-        console.log('[AUTH] queue processed');
-        console.log('[AUTH] retrying original request', {
-          url: originalRequest.url,
-          method: originalRequest.method,
-          retry: originalRequest._retry,
-          authorization: originalRequest.headers?.Authorization,
-        });
+ 
         return api(originalRequest);
       } catch (err) {
         const axiosError = err as AxiosError;
