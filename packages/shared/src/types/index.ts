@@ -43,9 +43,10 @@ export interface UserProfile {
   permissions: UserPermission[];
   customer_id: BusinessOwnerId;
   assigned_branches?: BranchId[];
+  commission_percentage?: string;
   salesStats?: {
-    transactionCount: number;
-    totalVolumeUSD: number;
+    salesCount: number;
+    totalAmount: number;
   };
 }
 

@@ -92,3 +92,29 @@ export function useDeleteEmployee() {
     },
   });
 }
+
+export interface UpdateEmployeeCommissionPayload {
+  id: UserId;
+  commission_percentage: string;
+}
+
+export function useUpdateEmployeeCommission() {
+  const qc = useQueryClient();
+
+  return useMutation<
+    { _id: UserId; name: string; commission_percentage: string },
+    Error,
+    UpdateEmployeeCommissionPayload
+  >({
+    mutationFn: async ({ id, commission_percentage }) => {
+      const res = await API.patch(`/staff/${id}/commission`, {
+        commission_percentage,
+      });
+
+      return res.data.employee;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: staffKeys.all });
+    },
+  });
+}

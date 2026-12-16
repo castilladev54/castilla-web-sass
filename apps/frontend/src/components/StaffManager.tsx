@@ -1,4 +1,4 @@
-import { useEffect, useState, FormEvent } from 'react';
+import { useState, FormEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Users, Shield, Plus, X, Check, Trash2, Key, Loader, ShoppingCart, DollarSign, Store } from 'lucide-react';
 import {
@@ -6,11 +6,14 @@ import {
   useCreateEmployee,
   useUpdatePermissions,
   useDeleteEmployee,
+  useUpdateEmployeeCommission
 } from '../hooks/queries';
 import { useBranchesQuery } from '../hooks/queries/useBranchQueries';
 import { useAuthStore } from '../store/authStore';
 import toast from 'react-hot-toast';
-import type { UserPermission, UserProfile, UserId } from '@inventory/shared';
+import type { UserPermission, UserId } from '@inventory/shared';
+
+
 
 interface AvailablePermission {
   id: UserPermission;
@@ -19,11 +22,11 @@ interface AvailablePermission {
 }
 
 const AVAILABLE_PERMISSIONS: AvailablePermission[] = [
-  { id: 'pos_access',       label: 'Punto de Venta',       desc: 'Permite registrar ventas' },
-  { id: 'inventory_access', label: 'Inventario',           desc: 'Crear y editar productos' },
-  { id: 'purchases_access', label: 'Compras',              desc: 'Registrar gastos y abonos' },
-  { id: 'finances_access',  label: 'Finanzas & IA',        desc: 'Ver rentabilidad y asistente' },
-  { id: 'staff_management', label: 'Gestionar Empleados',  desc: 'Crear o eliminar cajeros' },
+  { id: 'pos_access', label: 'Punto de Venta', desc: 'Permite registrar ventas' },
+  { id: 'inventory_access', label: 'Inventario', desc: 'Crear y editar productos' },
+  { id: 'purchases_access', label: 'Compras', desc: 'Registrar gastos y abonos' },
+  { id: 'finances_access', label: 'Finanzas & IA', desc: 'Ver rentabilidad y asistente' },
+  { id: 'staff_management', label: 'Gestionar Empleados', desc: 'Crear o eliminar cajeros' },
 ];
 
 const EMPTY_FORM = { name: '', email: '', password: '', permissions: [] as UserPermission[], assigned_branches: [] as string[] };
@@ -42,6 +45,16 @@ const StaffManager = () => {
   const [editingId, setEditingId] = useState<UserId | null>(null);
   const [pendingPermissions, setPendingPermissions] = useState<UserPermission[] | null>(null);
   const [pendingBranches, setPendingBranches] = useState<string[] | null>(null);
+
+  const updateCommissionMutation = useUpdateEmployeeCommission();
+  const [editingCommissionId, setEditingCommissionId] = useState<UserId | null>(null);
+  const [pendingCommission, setPendingCommission] = useState('');
+
+  const isWorking =
+  createEmployeeMutation.isPending ||
+  updatePermissionsMutation.isPending ||
+  deleteEmployeeMutation.isPending ||
+  updateCommissionMutation.isPending;
 
   const handleToggleBranch = (
     branchId: string,
@@ -78,7 +91,7 @@ const StaffManager = () => {
           setFormData(EMPTY_FORM);
           return 'Empleado creado exitosamente';
         },
-        error: (err: any) => err.response?.data?.message || 'Error al crear empleado',
+        error: (err) => err.response?.data?.message || 'Error al crear empleado',
       }
     );
   };
@@ -97,7 +110,7 @@ const StaffManager = () => {
           setPendingBranches(null);
           return 'Permisos actualizados';
         },
-        error: (err: any) => err.response?.data?.message || 'Error al actualizar permisos',
+        error: (err) => err.response?.data?.message || 'Error al actualizar permisos',
       }
     );
   };
@@ -109,15 +122,40 @@ const StaffManager = () => {
         {
           loading: 'Eliminando empleado...',
           success: 'Empleado eliminado',
-          error: (err: any) => err.response?.data?.message || 'Error al eliminar',
+          error: (err) => err.response?.data?.message || 'Error al eliminar',
         }
       );
     }
   };
 
-  const isWorking = createEmployeeMutation.isPending || updatePermissionsMutation.isPending || deleteEmployeeMutation.isPending;
 
-  if (user?.role === 'employee' && !user.permissions?.includes('staff_management')) {
+  const handleUpdateCommission = (id: UserId) => {
+    const value = pendingCommission.trim();
+    const validPercentage = /^(?:100(?:\.0{1,2})?|(?:0|[1-9]\d?)(?:\.\d{1,2})?)$/;
+
+    if (!validPercentage.test(value)) {
+      toast.error("Ingresa un porcentaje entre 0 y 100 con máximo dos decimales.");
+      return;
+    }
+
+    toast.promise(
+      updateCommissionMutation.mutateAsync({
+        id,
+        commission_percentage: value,
+      }),
+      {
+        loading: "Actualizando comisión...",
+        success: () => {
+          setEditingCommissionId(null);
+          setPendingCommission("");
+          return "Comisión actualizada";
+        },
+        error: (err) =>
+          err.response?.data?.message || "Error al actualizar comisión",
+      }
+    );
+  };
+  if (user?.role === "employee" && !user.permissions?.includes("staff_management")) {
     return (
       <div className="flex flex-col items-center justify-center h-96 text-gray-400">
         <Shield size={64} className="mb-4 text-red-500/50" />
@@ -196,16 +234,80 @@ const StaffManager = () => {
               <div className="px-5 py-3 bg-black/20 border-b border-gray-700/50 flex items-center gap-4 text-xs">
                 <span className="flex items-center gap-1.5 text-purple-300">
                   <ShoppingCart size={13} aria-hidden="true" />
-                  {/* El campo devuelto por las agregaciones del backend es transactionCount o salesCount */}
-                  <strong>{(emp as any).salesStats?.salesCount ?? (emp as any).salesStats?.transactionCount ?? 0}</strong>
+                  <strong>{emp.salesStats?.salesCount ?? 0}</strong>
                   <span className="text-gray-500">ventas</span>
                 </span>
                 <span className="flex items-center gap-1.5 text-green-300">
                   <DollarSign size={13} aria-hidden="true" />
-                  <strong>${((emp as any).salesStats?.totalAmount ?? (emp as any).salesStats?.totalVolumeUSD ?? 0).toFixed(2)}</strong>
+                  <strong>${(emp.salesStats?.totalAmount ?? 0).toFixed(2)}</strong>
                   <span className="text-gray-500">total</span>
                 </span>
               </div>
+
+              {user?.role === "TENANT_OWNER" && (
+                <div className="px-5 py-4 border-t border-gray-800/70">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                        Comisión del empleado
+                      </h4>
+                      {editingCommissionId === emp._id ? (
+                        <div className="flex items-center gap-2 mt-2">
+                          <input
+                            id={`commission-${emp._id}`}
+                            type="text"
+                            inputMode="decimal"
+                            value={pendingCommission}
+                            onChange={(event) => setPendingCommission(event.target.value)}
+                            aria-label="Porcentaje de comisión"
+                            className="w-24 rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
+                          />
+                          <span className="text-sm text-gray-400">%</span>
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-sm font-semibold text-purple-300">
+                          {emp.commission_percentage ?? "0.00"}%
+                        </p>
+                      )}
+                    </div>
+
+                    {editingCommissionId === emp._id ? (
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateCommission(emp._id)}
+                          disabled={updateCommissionMutation.isPending}
+                          className="text-xs font-bold text-green-400 hover:text-green-300 disabled:opacity-50"
+                        >
+                          Guardar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCommissionId(null);
+                            setPendingCommission("");
+                          }}
+                          disabled={updateCommissionMutation.isPending}
+                          className="text-xs text-gray-400 hover:text-white disabled:opacity-50"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCommissionId(emp._id);
+                          setPendingCommission(emp.commission_percentage ?? "0.00");
+                        }}
+                        className="text-xs font-semibold text-purple-400 hover:text-purple-300"
+                      >
+                        Editar comisión
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Permisos */}
               <div className="p-5 bg-gray-900/30">
@@ -231,7 +333,11 @@ const StaffManager = () => {
                     </div>
                   ) : (
                     <button
-                      onClick={() => { setEditingId(emp._id); setPendingPermissions(emp.permissions || []); setPendingBranches((emp as any).assigned_branches || []); }}
+                      onClick={() => {
+                        setEditingId(emp._id);
+                        setPendingPermissions(emp.permissions || []);
+                        setPendingBranches(emp.assigned_branches || []);
+                      }}
                       className="text-xs text-purple-400 hover:text-purple-300 transition-colors font-medium"
                     >
                       Editar
