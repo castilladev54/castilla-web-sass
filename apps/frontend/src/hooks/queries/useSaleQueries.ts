@@ -68,10 +68,29 @@ export interface RegisterCustomerPaymentPayload {
   idempotencyKey: string;
 }
 
+export interface RegisterCustomerPaymentRecord {
+  _id: string;
+  sale_id: string;
+  customer_id: string;
+  business_owner_id: string;
+  shift_id: string;
+  received_by: string;
+  amount_received: string;
+  currency: 'USD' | 'VES';
+  amount_applied_usd: string;
+  exchange_rate: string | null;
+  exchange_rate_type: 'BCV' | 'COMERCIAL' | 'NO_APLICA';
+  payment_method: CustomerPaymentMethod;
+  idempotency_key: string;
+  date: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface RegisterCustomerPaymentResponse {
   success: boolean;
   message: string;
-  payment: unknown;
+  payment: RegisterCustomerPaymentRecord;
   sale: Sale;
   remainingBalance: string;
   isDuplicate: boolean;

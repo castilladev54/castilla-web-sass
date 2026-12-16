@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
-import { CreditCard, Wallet, X, Loader2 } from 'lucide-react';
+import { CreditCard, Wallet, X, Loader2, Printer } from 'lucide-react';
 
 import DataTable, {
   type DataTableColumn,
@@ -12,6 +12,7 @@ import {
   useRegisterCustomerPayment,
   type CustomerPaymentMethod,
   type RegisterCustomerPaymentPayload,
+  type RegisterCustomerPaymentResponse,
 } from '../hooks/queries/useSaleQueries';
 import { useExchangeRateQuery } from '../hooks/queries/useExchangeRateQueries';
 
@@ -84,8 +85,14 @@ export default function ReceivablesManager() {
   const pendingPaymentRef =
     useRef<RegisterCustomerPaymentPayload | null>(null);
 
+  const receiptPrintRef = useRef<HTMLDivElement | null>(null);
+
   const [hasUncertainPayment, setHasUncertainPayment] =
     useState(false);
+  const [paymentReceipt, setPaymentReceipt] = useState<{
+    response: RegisterCustomerPaymentResponse;
+    customerName: string;
+  } | null>(null);
 
   const salesQuery = useSalesQuery({
     page,
@@ -213,7 +220,12 @@ export default function ReceivablesManager() {
     }
 
     try {
-      await paymentMutation.mutateAsync(payload);
+      const response = await paymentMutation.mutateAsync(payload);
+
+      setPaymentReceipt({
+        response,
+        customerName: getCustomerName(selectedSale.customer_id),
+      });
 
       pendingPaymentRef.current = null;
       setHasUncertainPayment(false);
@@ -299,6 +311,102 @@ export default function ReceivablesManager() {
     },
   ];
 
+  const handlePrintReceipt = () => {
+    const receiptElement = receiptPrintRef.current;
+    if (!receiptElement) return;
+
+    const iframe = document.createElement('iframe');
+
+    iframe.setAttribute(
+      'style',
+      'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;',
+    );
+
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow?.document;
+
+    if (!doc) {
+      document.body.removeChild(iframe);
+      return;
+    }
+
+    const styleTags = Array.from(
+      document.querySelectorAll('style, link[rel="stylesheet"]'),
+    )
+      .map((tag) => tag.outerHTML)
+      .join('\n');
+
+    doc.open();
+    doc.write(`
+    <!DOCTYPE html>
+    <html lang="es">
+      <head>
+        <meta charset="UTF-8">
+        <title>Comprobante de abono</title>
+        ${styleTags}
+        <style>
+          @page {
+            size: A4 portrait;
+            margin: 15mm;
+          }
+
+          *, *::before, *::after {
+            box-sizing: border-box;
+          }
+
+          html, body {
+            margin: 0;
+            padding: 0;
+            background: #fff !important;
+            color: #111827 !important;
+            font-family: Arial, sans-serif;
+          }
+
+          .receipt-print-content {
+            width: 100%;
+            padding: 20px;
+            background: #fff !important;
+            color: #111827 !important;
+          }
+
+          .receipt-print-content * {
+            color: #111827 !important;
+            background-color: transparent !important;
+            border-color: #d1d5db !important;
+          }
+
+          .receipt-print-content .receipt-amount {
+            font-size: 28px;
+            font-weight: 700;
+          }
+        </style>
+      </head>
+      <body>
+        <div class="receipt-print-content">
+          ${receiptElement.innerHTML}
+        </div>
+      </body>
+    </html>
+  `);
+    doc.close();
+
+    window.setTimeout(() => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch (error) {
+        console.error('Error al imprimir comprobante de abono:', error);
+      } finally {
+        window.setTimeout(() => {
+          if (document.body.contains(iframe)) {
+            document.body.removeChild(iframe);
+          }
+        }, 1500);
+      }
+    }, 250);
+  };
+
   return (
     <section
       className="p-4 sm:p-6 lg:p-8 space-y-6 text-white max-w-7xl mx-auto"
@@ -328,11 +436,10 @@ export default function ReceivablesManager() {
           role="tab"
           aria-selected={activeTab === 'pending'}
           onClick={() => handleTabChange('pending')}
-          className={`px-5 py-3 rounded-xl text-sm font-medium transition-colors ${
-            activeTab === 'pending'
+          className={`px-5 py-3 rounded-xl text-sm font-medium transition-colors ${activeTab === 'pending'
               ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
               : 'bg-white/5 text-gray-400 border border-white/10 hover:bg-white/10'
-          }`}
+            }`}
         >
           Pendientes
         </button>
@@ -342,11 +449,10 @@ export default function ReceivablesManager() {
           role="tab"
           aria-selected={activeTab === 'completed'}
           onClick={() => handleTabChange('completed')}
-          className={`px-5 py-3 rounded-xl text-sm font-medium transition-colors ${
-            activeTab === 'completed'
+          className={`px-5 py-3 rounded-xl text-sm font-medium transition-colors ${activeTab === 'completed'
               ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
               : 'bg-white/5 text-gray-400 border border-white/10 hover:bg-white/10'
-          }`}
+            }`}
         >
           Saldadas
         </button>
@@ -401,7 +507,7 @@ export default function ReceivablesManager() {
         isOpen={Boolean(selectedSale)}
         onClose={
           isPaymentPending || hasUncertainPayment
-            ? () => {}
+            ? () => { }
             : closePaymentModal
         }
         title="Registrar abono"
@@ -538,6 +644,130 @@ export default function ReceivablesManager() {
               </button>
             </div>
           </form>
+        )}
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(paymentReceipt)}
+        onClose={() => setPaymentReceipt(null)}
+        title="Comprobante de abono"
+        icon={<CreditCard className="text-white" size={22} />}
+      >
+        {paymentReceipt && (
+          <div className="space-y-5">
+            <div ref={receiptPrintRef} className="space-y-5">
+            {paymentReceipt.response.isDuplicate && (
+              <div
+                role="status"
+                className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-white"
+              >
+                Este abono ya estaba registrado. Se recuperó su confirmación; no se creó otro pago.
+              </div>
+            )}
+
+            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-center">
+              <p className="text-sm text-white">
+                {paymentReceipt.response.isDuplicate
+                  ? 'Abono previamente registrado'
+                  : 'Abono confirmado'}
+              </p>
+              <p className="mt-1 text-2xl font-bold text-white receipt-amount">
+                {formatUSD(paymentReceipt.response.payment.amount_applied_usd)}
+              </p>
+              <p className="text-xs text-white">
+                Aplicado a la deuda en USD
+              </p>
+            </div>
+
+            <div className="space-y-3 text-sm">
+              <div className="flex justify-between gap-4">
+                <span className="text-white">Cliente</span>
+                <span className="text-right font-medium text-white">
+                  {paymentReceipt.customerName}
+                </span>
+              </div>
+
+              <div className="flex justify-between gap-4">
+                <span className="text-white">Referencia</span>
+                <span className="text-right font-mono text-xs text-white">
+                  {paymentReceipt.response.payment._id}
+                </span>
+              </div>
+
+              <div className="flex justify-between gap-4">
+                <span className="text-white">Fecha</span>
+                <span className="text-right text-white">
+                  {new Date(paymentReceipt.response.payment.date).toLocaleString('es-VE')}
+                </span>
+              </div>
+
+              <div className="flex justify-between gap-4">
+                <span className="text-white">Importe recibido</span>
+                <span className="text-right font-semibold text-white">
+                  {new Intl.NumberFormat('es-VE', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  }).format(Number(paymentReceipt.response.payment.amount_received))}
+                  {' '}
+                  {paymentReceipt.response.payment.currency}
+                </span>
+              </div>
+
+              <div className="flex justify-between gap-4">
+                <span className="text-white">Método de pago</span>
+                <span className="text-right text-white">
+                  {paymentReceipt.response.payment.payment_method}
+                </span>
+              </div>
+
+              {paymentReceipt.response.payment.currency === 'VES' && (
+                <>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-white">Tasa aplicada</span>
+                    <span className="text-right text-white">
+                      {paymentReceipt.response.payment.exchange_rate ?? 'No disponible'} Bs/USD
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-white">Tipo de tasa</span>
+                    <span className="text-right text-white">
+                      {paymentReceipt.response.payment.exchange_rate_type}
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="flex justify-between gap-4 border-t border-white/10 pt-4">
+              <span className="font-medium text-white">
+                Saldo pendiente
+              </span>
+              <span className="font-bold text-white">
+                {formatUSD(paymentReceipt.response.remainingBalance)}
+              </span>
+            </div>
+
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={handlePrintReceipt}
+                className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700"
+              >
+                <Printer size={16} />
+                Imprimir
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentReceipt(null)}
+                className="flex items-center gap-2 rounded-lg bg-white/10 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/15"
+              >
+                <X size={16} />
+                Cerrar comprobante
+              </button>
+            </div>
+          </div>
         )}
       </Modal>
     </section>

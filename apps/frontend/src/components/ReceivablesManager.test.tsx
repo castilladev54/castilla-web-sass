@@ -20,6 +20,7 @@ import ReceivablesManager from './ReceivablesManager';
 import {
   useSalesQuery,
   useRegisterCustomerPayment,
+  type RegisterCustomerPaymentResponse,
 } from '../hooks/queries/useSaleQueries';
 import { useExchangeRateQuery } from '../hooks/queries/useExchangeRateQueries';
 
@@ -63,6 +64,54 @@ const sale: ReceivableSale = {
   paid_amount: '30.00',
   remaining_balance: '70.00',
 };
+
+function createPaymentResponse(options: {
+  currency?: 'USD' | 'VES';
+  amountReceived?: string;
+  amountAppliedUsd?: string;
+  exchangeRate?: string | null;
+  exchangeRateType?: 'BCV' | 'COMERCIAL' | 'NO_APLICA';
+  remainingBalance?: string;
+  isDuplicate?: boolean;
+} = {}): RegisterCustomerPaymentResponse {
+  const {
+    currency = 'USD',
+    amountReceived = '25.50',
+    amountAppliedUsd = '25.50',
+    exchangeRate = null,
+    exchangeRateType = 'NO_APLICA',
+    remainingBalance = '44.50',
+    isDuplicate = false,
+  } = options;
+
+  const date = '2026-12-16T04:47:29.248Z';
+
+  return {
+    success: true,
+    message: 'Abono registrado exitosamente.',
+    payment: {
+      _id: 'payment-001',
+      sale_id: String(sale._id),
+      customer_id: 'customer-001',
+      business_owner_id: 'owner-001',
+      shift_id: 'shift-001',
+      received_by: 'employee-001',
+      amount_received: amountReceived,
+      currency,
+      amount_applied_usd: amountAppliedUsd,
+      exchange_rate: exchangeRate,
+      exchange_rate_type: exchangeRateType,
+      payment_method: 'Efectivo',
+      idempotency_key: 'test-idempotency-key',
+      date,
+      createdAt: date,
+      updatedAt: date,
+    },
+    sale,
+    remainingBalance,
+    isDuplicate,
+  };
+}
 
 function configureSalesQuery(
   overrides: Record<string, unknown> = {},
@@ -220,9 +269,13 @@ describe('ReceivablesManager', () => {
 
   // New test: successful USD payment
   it('registra correctamente un abono en USD', async () => {
-    mockMutateAsync.mockResolvedValueOnce({
-      success: true,
-    });
+    mockMutateAsync.mockResolvedValueOnce(
+      createPaymentResponse({
+        amountReceived: '25.50',
+        amountAppliedUsd: '25.50',
+        remainingBalance: '44.50',
+      }),
+    );
 
     render(<ReceivablesManager />);
 
@@ -253,6 +306,29 @@ describe('ReceivablesManager', () => {
       exchangeRateType: 'NO_APLICA',
       idempotencyKey: expect.any(String),
     });
+
+    expect(
+      screen.getByRole('heading', { name: 'Comprobante de abono' }),
+    ).not.toBeNull();
+
+    expect(screen.getByText('Abono confirmado')).not.toBeNull();
+    expect(
+      screen.getByText('Aplicado a la deuda en USD'),
+    ).not.toBeNull();
+
+    expect(screen.getByText('payment-001')).not.toBeNull();
+    expect(screen.getByText('$44.50')).not.toBeNull();
+    const receiptHeading = screen.getByRole('heading', {
+      name: 'Comprobante de abono',
+    });
+
+    const receiptDialog = receiptHeading.closest('dialog');
+
+    expect(receiptDialog).not.toBeNull();
+
+    expect(
+      within(receiptDialog as HTMLElement).getByText('Cliente de prueba'),
+    ).not.toBeNull();
 
     await waitFor(() => {
       expect(
@@ -331,9 +407,16 @@ describe('ReceivablesManager', () => {
   });
 
   it('registra correctamente un abono en VES convirtiendo formato venezolano a canónico', async () => {
-    mockMutateAsync.mockResolvedValueOnce({
-      success: true,
-    });
+    mockMutateAsync.mockResolvedValueOnce(
+      createPaymentResponse({
+        currency: 'VES',
+        amountReceived: '10123.56',
+        amountAppliedUsd: '22.50',
+        exchangeRate: '450.00',
+        exchangeRateType: 'COMERCIAL',
+        remainingBalance: '47.50',
+      }),
+    );
 
     const mockRateRefetch = vi.fn().mockResolvedValue({
       data: {
@@ -383,7 +466,7 @@ describe('ReceivablesManager', () => {
       idempotencyKey: expect.any(String),
     });
   });
-    it('reintenta un abono VES incierto con el mismo payload y sin consultar otra vez la tasa', async () => {
+  it('reintenta un abono VES incierto con el mismo payload y sin consultar otra vez la tasa', async () => {
     const networkError = Object.assign(
       new Error('Network Error'),
       { isAxiosError: true },
@@ -391,7 +474,16 @@ describe('ReceivablesManager', () => {
 
     mockMutateAsync
       .mockRejectedValueOnce(networkError)
-      .mockResolvedValueOnce({ success: true });
+      .mockResolvedValueOnce(
+        createPaymentResponse({
+          currency: 'VES',
+          amountReceived: '10123.56',
+          amountAppliedUsd: '22.50',
+          exchangeRate: '450.00',
+          exchangeRateType: 'COMERCIAL',
+          remainingBalance: '47.50',
+        }),
+      );
 
     const mockRateRefetch = vi.fn().mockResolvedValue({
       data: {
