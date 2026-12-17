@@ -279,6 +279,21 @@ export default function ReceivablesManager() {
       render: (_value, sale) => formatUSD(sale.paid_amount),
     },
     {
+      key: 'employee_name_snapshot',
+      label: 'Vendedor',
+      render: (_value, sale) =>
+        sale.employee_name_snapshot?.trim() || 'No disponible',
+    },
+    {
+      key: 'commission_percentage_snapshot',
+      label: 'Comisión',
+      render: (_value, sale) => {
+        const percentage = sale.commission_percentage_snapshot?.trim();
+
+        return percentage ? `${percentage}%` : 'No disponible';
+      },
+    },
+    {
       key: 'remaining_balance',
       label: 'Saldo pendiente',
       render: (_value, sale) => (

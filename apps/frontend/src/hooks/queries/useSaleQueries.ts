@@ -15,7 +15,6 @@ import type {
   SaleId,
   PaymentMethod,
   ProductId,
-  SaleDetailDTO,
 } from '@inventory/shared';
 
 // ─── Query Keys ──────────────────────────────────────────────────────────────
@@ -135,6 +134,8 @@ export interface SaleQueryFilters {
 type SaleListItem = Sale & {
   paid_amount?: string;
   remaining_balance?: string;
+  employee_name_snapshot?: string | null;
+  commission_percentage_snapshot?: string | null;
 };
 
 interface SaleListResponse {

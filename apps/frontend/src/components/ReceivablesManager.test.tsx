@@ -574,5 +574,43 @@ describe('ReceivablesManager', () => {
       ).toBeNull();
     });
   });
+  it('muestra los snapshots históricos de vendedor y comisión', () => {
+    configureSalesQuery({
+      data: {
+        sales: [
+          {
+            ...sale,
+            employee_name_snapshot: 'Soto Rosa',
+            commission_percentage_snapshot: '10.00',
+          },
+          {
+            ...sale,
+            _id: 'sale-002' as Sale['_id'],
+            employee_name_snapshot: 'María Pérez',
+            commission_percentage_snapshot: '0.00',
+          },
+          {
+            ...sale,
+            _id: 'sale-003' as Sale['_id'],
+            employee_name_snapshot: null,
+            commission_percentage_snapshot: null,
+          },
+        ],
+        total: 3,
+        totalPages: 1,
+        currentPage: 1,
+      },
+    });
+
+    render(<ReceivablesManager />);
+
+    expect(screen.getByText('Soto Rosa')).not.toBeNull();
+    expect(screen.getByText('10.00%')).not.toBeNull();
+
+    expect(screen.getByText('María Pérez')).not.toBeNull();
+    expect(screen.getByText('0.00%')).not.toBeNull();
+
+    expect(screen.getAllByText('No disponible')).toHaveLength(2);
+  });
 
 });
