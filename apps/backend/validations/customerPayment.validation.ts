@@ -57,9 +57,29 @@ const customerPaymentBodySchema = z
     ]),
     exchangeRate: exchangeRateSchema.optional(),
     exchangeRateType: z.enum(['COMERCIAL', 'NO_APLICA']).optional(),
+    paymentReference: z
+      .string()
+      .trim()
+      .min(1, 'La referencia de pago no puede estar vacía.')
+      .max(100, 'La referencia de pago no puede superar 100 caracteres.')
+      .optional(),
   })
   .strict()
   .superRefine((data, ctx) => {
+    const requiresPaymentReference =
+      data.currency === 'VES' &&
+      (data.paymentMethod === 'Transferencia' ||
+        data.paymentMethod === 'Pago Movil');
+
+    if (requiresPaymentReference && !data.paymentReference) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['paymentReference'],
+        message:
+          'La referencia es obligatoria para transferencias y Pago Móvil en VES.',
+      });
+    }
+
     if (data.currency === 'VES') {
       if (data.exchangeRate === undefined) {
         ctx.addIssue({

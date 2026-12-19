@@ -92,6 +92,19 @@ const customerPaymentSchema = new mongoose.Schema(
       },
     },
 
+    // Tasa comercial histórica usada para expresar
+    // la comisión del abono en VES.
+    // Puede ser null en pagos USD sin tasa disponible.
+    commission_exchange_rate: {
+      ...DecimalOptionalConfig,
+      validate: {
+        validator: (value: unknown) =>
+          value == null || isPositiveDecimal(value),
+        message:
+          'La tasa para calcular la comisión en VES debe ser positiva.',
+      },
+    },
+
     exchange_rate_type: {
       type: String,
       required: true,
@@ -124,6 +137,16 @@ const customerPaymentSchema = new mongoose.Schema(
         'Zelle',
         'BIOPAGO'
       ],
+    },
+
+    // Referencia bancaria de transferencias y Pago Móvil.
+    // No es obligatoria en el modelo para conservar compatibilidad
+    // con registros históricos.
+    payment_reference: {
+      type: String,
+      trim: true,
+      maxlength: 100,
+      default: null,
     },
 
     idempotency_key: {
