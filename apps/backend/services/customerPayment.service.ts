@@ -79,6 +79,7 @@ export interface RegisterCustomerPaymentInput {
   amountReceived: string;
   currency: 'USD' | 'VES';
   paymentMethod: CustomerPaymentMethod;
+  paymentReference?: string;
   exchangeRate?: string;
   exchangeRateType: 'BCV' | 'COMERCIAL' | 'NO_APLICA';
   idempotencyKey: string;
@@ -218,10 +219,36 @@ const validatePaymentInput = (input: RegisterCustomerPaymentInput) => {
     );
   }
 
+  const paymentReference =
+    typeof input.paymentReference === 'string'
+      ? input.paymentReference.trim()
+      : '';
+
+  const requiresPaymentReference =
+    currency === 'VES' &&
+    (paymentMethod === 'Transferencia' ||
+      paymentMethod === 'Pago Movil');
+
+  if (requiresPaymentReference && !paymentReference) {
+    throw new InvalidPaymentError(
+      'La referencia es obligatoria para transferencias y Pago Móvil en VES.',
+    );
+  }
+
+  if (paymentReference.length > 100) {
+    throw new InvalidPaymentError(
+      'La referencia no puede superar 100 caracteres.',
+    );
+  }
+
+  const paymentReferenceStr =
+    requiresPaymentReference ? paymentReference : undefined;
+
   return {
     amountReceivedStr: normalizedAmountReceived.toFixed(2),
     amountAppliedUSDStr,
     exchangeRateStr: exchangeRate ? Big(exchangeRate).toString() : undefined,
+    paymentReferenceStr,
   };
 };
 
@@ -252,6 +279,7 @@ export const registerCustomerPayment = async (
     amountReceivedStr,
     amountAppliedUSDStr,
     exchangeRateStr,
+    paymentReferenceStr,
   } = validatePaymentInput(input);
 
   let appliedAmountUSDStr = amountAppliedUSDStr;
@@ -290,6 +318,15 @@ export const registerCustomerPayment = async (
         existingPayment.amount_received,
         'existingPayment.amount_received'
       );
+
+      const existingReference =
+        existingPayment.payment_reference?.trim() ?? '';
+
+      const incomingReference = paymentReferenceStr ?? '';
+
+      const isSameReference =
+        existingReference === incomingReference;
+
       const isSameAmount = existingAmount.eq(Big(amountReceivedStr));
       const isSameCurrency = existingPayment.currency === currency;
       const isSameMethod = existingPayment.payment_method === paymentMethod;
@@ -309,7 +346,8 @@ export const registerCustomerPayment = async (
         !isSameCurrency ||
         !isSameMethod ||
         !isSameExchangeRateType ||
-        !isSameExchangeRate
+        !isSameExchangeRate ||
+        !isSameReference
       ) {
         throw new InvalidPaymentError(
           'La clave de idempotencia ya fue utilizada con datos de pago incompatibles.'
@@ -441,8 +479,13 @@ export const registerCustomerPayment = async (
       );
     }
 
+    const paymentDate = new Date();
+    const paymentDay = getStartOfDayVE(paymentDate);
+
+    let commissionRateForPersistence: string | null = null;
+
     if (currency === 'VES') {
-      const todayStart = getStartOfDayVE();
+      const todayStart = paymentDay;
 
       const currentRateDoc = await ExchangeRate.findOne({
         customer_id: businessOwnerId,
@@ -477,6 +520,8 @@ export const registerCustomerPayment = async (
       // La tasa de MongoDB es la fuente de verdad.
       rateForPersistence = currentRate.toString();
 
+      commissionRateForPersistence = currentRate.toString();
+
       appliedAmountUSDStr = roundToTwoDecimals(
         Big(amountReceivedStr).div(currentRate),
       );
@@ -485,6 +530,25 @@ export const registerCustomerPayment = async (
         throw new InvalidPaymentError(
           'El importe aplicado a la deuda en USD tras redondeo debe ser mayor a cero.',
         );
+      }
+    }
+
+    if (currency === 'USD') {
+      const optionalRateDoc = await ExchangeRate.findOne({
+        customer_id: businessOwnerId,
+        date: paymentDay,
+        is_manual_override: true,
+      }).session(session);
+
+      if (optionalRateDoc) {
+        const optionalRate = toBigDecimal(
+          optionalRateDoc.rate,
+          'optionalRateDoc.rate',
+        );
+
+        if (optionalRate.gt(0)) {
+          commissionRateForPersistence = optionalRate.toString();
+        }
       }
     }
 
@@ -549,10 +613,12 @@ export const registerCustomerPayment = async (
           currency,
           amount_applied_usd: appliedAmountUSDStr,
           exchange_rate: currency === 'VES' ? rateForPersistence : undefined,
+          commission_exchange_rate: commissionRateForPersistence,
+          payment_reference: paymentReferenceStr ?? null,
           exchange_rate_type: exchangeRateType,
           payment_method: paymentMethod,
           idempotency_key: idempotencyKey,
-          date: new Date(),
+          date: paymentDate,
         },
       ],
       { session }
@@ -723,6 +789,11 @@ export class CustomerPaymentService {
       paymentMethod: payment.payment_method,
       commission:
         commissionByPaymentId.get(payment._id.toString()) ?? null,
+      commissionExchangeRate:
+        payment.commission_exchange_rate?.toString() ?? null,
+
+      paymentReference:
+        payment.payment_reference?.toString() ?? null,
     }));
   }
 }

@@ -528,6 +528,7 @@ describe('CustomerPayment Service — Pruebas del Servicio', () => {
       exchangeRate: '50.00',
       exchangeRateType: 'COMERCIAL',
       paymentMethod: 'Pago Movil',
+      paymentReference: 'REF-PAGO-MOVIL-001',
       idempotencyKey: `idem-ves-${Date.now()}`,
     });
 
@@ -541,6 +542,11 @@ describe('CustomerPayment Service — Pruebas del Servicio', () => {
       percentage: '10.00',
       amountUSD: '2.00',
     });
+    expect(result.payment.payment_reference).toBe(
+      'REF-PAGO-MOVIL-001',
+    );
+
+    expect(result.payment.commission_exchange_rate.toString()).toBe('50');
 
     const paymentInDb = await CustomerPayment.findById(result.payment._id);
     expect(paymentInDb!.amount_applied_usd.toString()).toBe('20');
@@ -577,6 +583,7 @@ describe('CustomerPayment Service — Pruebas del Servicio', () => {
       exchangeRate: '51.25',
       exchangeRateType: 'COMERCIAL',
       paymentMethod: 'Transferencia',
+      paymentReference: 'REF-TRANSFERENCIA-001',
       idempotencyKey: `idem-ves-round-${Date.now()}`,
     });
 
@@ -731,6 +738,120 @@ describe('CustomerPayment Service — Pruebas del Servicio', () => {
         idempotencyKey: sharedKey,
       })
     ).rejects.toThrow(InvalidPaymentError);
+  });
+
+
+  it('Pago en USD con tasa comercial disponible: guarda la tasa histórica para la comisión en VES', async () => {
+    const ctx = await createTestContext();
+
+    await createCommercialRate(ctx.businessOwnerId, '50.00');
+
+    const sale = await createSale(ctx, {
+      total_amount: '100.00',
+    });
+
+    const result = await registerCustomerPayment({
+      saleId: sale._id.toString(),
+      businessOwnerId: ctx.businessOwnerId,
+      actorId: ctx.actorId,
+      shiftId: ctx.shiftId,
+      amountReceived: '25.00',
+      currency: 'USD',
+      paymentMethod: 'Efectivo',
+      exchangeRateType: 'NO_APLICA',
+      idempotencyKey: `idem-usd-rate-${Date.now()}`,
+    });
+
+    expect(result.payment.currency).toBe('USD');
+    expect(result.payment.amount_received.toString()).toBe('25');
+    expect(result.payment.amount_applied_usd.toString()).toBe('25');
+
+    // USD no debe guardar exchange_rate.
+    expect(result.payment.exchange_rate).toBeNull();
+
+    // La tasa comercial se conserva para expresar la comisión en VES.
+    expect(
+      result.payment.commission_exchange_rate?.toString(),
+    ).toBe('50');
+
+    expect(result.remainingBalance).toBe('75.00');
+  });
+
+
+  it('Pago en USD sin tasa comercial disponible: permite el pago y guarda comisión sin tasa VES', async () => {
+    const ctx = await createTestContext();
+
+    const sale = await createSale(ctx, {
+      total_amount: '100.00',
+    });
+
+    const result = await registerCustomerPayment({
+      saleId: sale._id.toString(),
+      businessOwnerId: ctx.businessOwnerId,
+      actorId: ctx.actorId,
+      shiftId: ctx.shiftId,
+      amountReceived: '25.00',
+      currency: 'USD',
+      paymentMethod: 'Efectivo',
+      exchangeRateType: 'NO_APLICA',
+      idempotencyKey: `idem-usd-no-rate-${Date.now()}`,
+    });
+
+    expect(result.payment.currency).toBe('USD');
+    expect(result.payment.amount_received.toString()).toBe('25');
+    expect(result.payment.amount_applied_usd.toString()).toBe('25');
+
+    // El pago USD sigue sin utilizar exchange_rate.
+    expect(result.payment.exchange_rate).toBeNull();
+
+    // No se inventa ni se utiliza una tasa actual posteriormente.
+    expect(result.payment.commission_exchange_rate).toBeNull();
+
+    expect(result.remainingBalance).toBe('75.00');
+  });
+
+  it('Clave repetida con referencia bancaria diferente: rechaza el reintento y conserva la referencia original', async () => {
+    const ctx = await createTestContext();
+
+    await createCommercialRate(ctx.businessOwnerId, '50.00');
+
+    const sale = await createSale(ctx, {
+      total_amount: '100.00',
+    });
+
+    const sharedKey = `shared-reference-key-${Date.now()}`;
+
+    const paymentInput = {
+      saleId: sale._id.toString(),
+      businessOwnerId: ctx.businessOwnerId,
+      actorId: ctx.actorId,
+      shiftId: ctx.shiftId,
+      amountReceived: '1000.00',
+      currency: 'VES' as const,
+      paymentMethod: 'Transferencia' as const,
+      exchangeRate: '50.00',
+      exchangeRateType: 'COMERCIAL' as const,
+      paymentReference: 'REF-ORIGINAL-001',
+      idempotencyKey: sharedKey,
+    };
+
+    const original = await registerCustomerPayment(paymentInput);
+
+    expect(original.payment.payment_reference).toBe('REF-ORIGINAL-001');
+
+    await expect(
+      registerCustomerPayment({
+        ...paymentInput,
+        paymentReference: 'REF-ALTERADA-002',
+      }),
+    ).rejects.toThrow(InvalidPaymentError);
+
+    const payments = await CustomerPayment.find({
+      idempotency_key: sharedKey,
+    });
+
+    expect(payments).toHaveLength(1);
+    expect(payments[0].payment_reference).toBe('REF-ORIGINAL-001');
   });
 
   // ─── 9. Fallo transaccional ───────────────────────────────────────────────

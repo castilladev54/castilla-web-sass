@@ -46,6 +46,7 @@ export const registerCustomerPayment = async (
     exchangeRate,
     exchangeRateType:
       currency === 'USD' ? 'NO_APLICA' : exchangeRateType,
+    paymentReference: req.body.paymentReference,
     idempotencyKey,
   });
 
