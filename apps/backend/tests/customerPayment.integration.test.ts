@@ -19,8 +19,8 @@ import { CashShift } from '../models/CashShift.model.js';
 import { Sale } from '../models/Sale.js';
 import { CustomerPayment } from '../models/CustomerPayment.js';
 import { CommissionMovement } from '../models/CommissionMovement.js';
-
 import { getAuthHeadersForUser } from './helpers/auth.js';
+import { ExchangeRate } from '../models/ExchangeRate.js';
 
 // Evita conexiones reales a Redis durante estas pruebas.
 // El estado es compartido entre solicitudes para simular idempotencia.
@@ -88,6 +88,7 @@ const clearCollections = async () => {
     Customer.deleteMany({}),
     Branch.deleteMany({}),
     User.deleteMany({}),
+    ExchangeRate.deleteMany({}),
   ]);
 };
 
@@ -226,6 +227,33 @@ const paymentRequest = (
       paymentMethod: 'Divisas',
       exchangeRateType: 'NO_APLICA',
     });
+};
+
+const createCommercialRate = async (
+  businessOwnerId: string,
+  rate: string,
+) => {
+  const VE_OFFSET_MS = 4 * 60 * 60 * 1000;
+  const nowVE = new Date(Date.now() - VE_OFFSET_MS);
+
+  const date = new Date(
+    Date.UTC(
+      nowVE.getUTCFullYear(),
+      nowVE.getUTCMonth(),
+      nowVE.getUTCDate(),
+      0,
+      0,
+      0,
+      0,
+    ) + VE_OFFSET_MS,
+  );
+
+  return ExchangeRate.create({
+    customer_id: new mongoose.Types.ObjectId(businessOwnerId),
+    rate,
+    date,
+    is_manual_override: true,
+  });
 };
 
 describe('CustomerPayment — integración HTTP', () => {
@@ -651,4 +679,99 @@ describe('CustomerPayment — integración HTTP', () => {
     expect(returnedSale.paid_amount).toBe('100.00');
     expect(returnedSale.remaining_balance).toBe('0.00');
   });
+
+  it('rechaza una Transferencia VES sin referencia y no crea el abono', async () => {
+    const ctx = await createContext();
+    const shiftId = await openShift(ctx);
+    const sale = await createPendingSale({ ...ctx, shiftId });
+
+    const response = await request(app)
+      .post(`/api/sales/${sale._id}/payments`)
+      .set({
+        ...authHeaders,
+        'x-branch-id': ctx.branchId,
+        'x-idempotency-key': crypto.randomUUID(),
+      })
+      .send({
+        amountReceived: '5000.00',
+        currency: 'VES',
+        paymentMethod: 'Transferencia',
+        exchangeRate: '50.00',
+        exchangeRateType: 'COMERCIAL',
+      });
+
+    expect(response.status).toBe(400);
+
+    const paymentCount = await CustomerPayment.countDocuments({
+      sale_id: sale._id,
+    });
+
+    expect(paymentCount).toBe(0);
+  });
+
+  it('rechaza un Pago Movil VES sin referencia y no crea el abono', async () => {
+    const ctx = await createContext();
+    const shiftId = await openShift(ctx);
+    const sale = await createPendingSale({ ...ctx, shiftId });
+
+    const response = await request(app)
+      .post(`/api/sales/${sale._id}/payments`)
+      .set({
+        ...authHeaders,
+        'x-branch-id': ctx.branchId,
+        'x-idempotency-key': crypto.randomUUID(),
+      })
+      .send({
+        amountReceived: '5000.00',
+        currency: 'VES',
+        paymentMethod: 'Pago Movil',
+        exchangeRate: '50.00',
+        exchangeRateType: 'COMERCIAL',
+      });
+
+    expect(response.status).toBe(400);
+
+    const paymentCount = await CustomerPayment.countDocuments({
+      sale_id: sale._id,
+    });
+
+    expect(paymentCount).toBe(0);
+  });
+
+  it('registra una Transferencia VES con referencia bancaria', async () => {
+    const ctx = await createContext();
+    const shiftId = await openShift(ctx);
+    const sale = await createPendingSale({ ...ctx, shiftId });
+
+    await createCommercialRate(ctx.businessOwnerId, '50.00');
+
+    const response = await request(app)
+      .post(`/api/sales/${sale._id}/payments`)
+      .set({
+        ...authHeaders,
+        'x-branch-id': ctx.branchId,
+        'x-idempotency-key': crypto.randomUUID(),
+      })
+      .send({
+        amountReceived: '5000.00',
+        currency: 'VES',
+        paymentMethod: 'Transferencia',
+        paymentReference: '123456789',
+        exchangeRate: '50.00',
+        exchangeRateType: 'COMERCIAL',
+      });
+
+    expect(response.status).toBe(201);
+
+    const payment = await CustomerPayment.findOne({
+      sale_id: sale._id,
+    });
+
+    expect(payment).not.toBeNull();
+    expect(payment!.payment_reference).toBe('123456789');
+    expect(payment!.amount_applied_usd.toString()).toBe('100');
+    expect(payment!.exchange_rate.toString()).toBe('50');
+    expect(payment!.commission_exchange_rate?.toString()).toBe('50');
+  });
+
 });
