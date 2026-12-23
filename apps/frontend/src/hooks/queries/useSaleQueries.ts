@@ -24,7 +24,7 @@ export const saleKeys = {
   lists: (branchId: string | null) => [...saleKeys.all(branchId), 'list'] as const,
   list: (branchId: string | null, filters: SaleQueryFilters) => [...saleKeys.lists(branchId), filters] as const,
   paymentHistory: (branchId: string | null, saleId: SaleId | null) =>
-  [...saleKeys.all(branchId), 'payment-history', saleId] as const,
+    [...saleKeys.all(branchId), 'payment-history', saleId] as const,
 };
 
 // ─── Tipos de Payload ─────────────────────────────────────────────────────────
@@ -80,6 +80,8 @@ export interface RegisterCustomerPaymentRecord {
   currency: 'USD' | 'VES';
   amount_applied_usd: string;
   exchange_rate: string | null;
+  commission_exchange_rate?: string | null;
+  payment_reference?: string | null;
   exchange_rate_type: 'BCV' | 'COMERCIAL' | 'NO_APLICA';
   payment_method: CustomerPaymentMethod;
   idempotency_key: string;
@@ -108,6 +110,8 @@ export interface CustomerPaymentHistoryItem {
   currency: 'USD' | 'VES';
   amountAppliedUSD: string;
   exchangeRate: string | null;
+  commissionExchangeRate: string | null;
+  paymentReference: string | null;
   exchangeRateType: 'BCV' | 'COMERCIAL' | 'NO_APLICA';
   paymentMethod: CustomerPaymentMethod;
   commission: {
@@ -196,31 +200,31 @@ export function useCreateSale() {
   const qc = useQueryClient();
   const activeBranchId = useAuthStore((s) => s.activeBranchId);
   return useMutation<Sale, Error, CreateSalePayload>({
-mutationFn: async ({ signal, idempotencyKey, ...payload }) => {
-  const headers: Record<string, string> = {};
-  if (idempotencyKey) {
-    headers['x-idempotency-key'] = idempotencyKey;
-  }
-  if (activeBranchId) {
-    headers['x-branch-id'] = activeBranchId;
-  }
+    mutationFn: async ({ signal, idempotencyKey, ...payload }) => {
+      const headers: Record<string, string> = {};
+      if (idempotencyKey) {
+        headers['x-idempotency-key'] = idempotencyKey;
+      }
+      if (activeBranchId) {
+        headers['x-branch-id'] = activeBranchId;
+      }
 
-  // Sanitize payload: ensure quantity and unit_price are strings
-  const sanitizedPayload = {
-    ...payload,
-    items: payload.items.map((item) => ({
-      ...item,
-      quantity: String(item.quantity),
-      unit_price: String(item.unit_price),
-    })),
-  };
+      // Sanitize payload: ensure quantity and unit_price are strings
+      const sanitizedPayload = {
+        ...payload,
+        items: payload.items.map((item) => ({
+          ...item,
+          quantity: String(item.quantity),
+          unit_price: String(item.unit_price),
+        })),
+      };
 
-  const res = await API.post('/sales', sanitizedPayload, {
-    signal,
-    headers,
-  });
-  return (res.data.sale ?? res.data) as Sale;
-},
+      const res = await API.post('/sales', sanitizedPayload, {
+        signal,
+        headers,
+      });
+      return (res.data.sale ?? res.data) as Sale;
+    },
 
     onSuccess: () => {
       // Una venta descuenta stock → invalida productos + ventas + analytics
@@ -234,7 +238,7 @@ mutationFn: async ({ signal, idempotencyKey, ...payload }) => {
         qc.invalidateQueries({ queryKey: cashShiftKeys.current(activeBranchId, userId ?? null) });
         toast.error("Turno de caja cerrado o expirado. Abre un nuevo turno.");
       }
-      
+
       // Recuperación automática JIT: Si la tasa de cambio cambió, invalidamos la tasa para forzar un refetch.
       if (error?.response?.status === 409 && error?.response?.data?.error === 'EXCHANGE_RATE_MISMATCH') {
         qc.invalidateQueries({ queryKey: exchangeRateKeys.all });
@@ -327,7 +331,6 @@ export function useRegisterCustomerPayment() {
 
       return res.data as RegisterCustomerPaymentResponse;
     },
-
     onSuccess: () => {
       qc.invalidateQueries({
         queryKey: saleKeys.all(activeBranchId),

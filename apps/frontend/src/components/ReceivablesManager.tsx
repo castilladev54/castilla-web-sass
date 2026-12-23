@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
-import { CreditCard, Wallet, X, Loader2, Printer } from 'lucide-react';
-
+import { CreditCard, Wallet, X, Loader2, Printer, History } from 'lucide-react';
+import Big from 'big.js';
 import DataTable, {
   type DataTableColumn,
 } from './organisms/DataTable';
@@ -10,6 +10,8 @@ import Modal from './molecules/Modal';
 import {
   useSalesQuery,
   useRegisterCustomerPayment,
+  useCustomerPaymentHistory,
+  type CustomerPaymentHistoryItem,
   type CustomerPaymentMethod,
   type RegisterCustomerPaymentPayload,
   type RegisterCustomerPaymentResponse,
@@ -47,6 +49,33 @@ function formatUSD(value: string | undefined): string {
   }).format(amount);
 }
 
+function getHistoricalCommissionRate(
+  payment: CustomerPaymentHistoryItem,
+): string | null {
+  const rate =
+    payment.commissionExchangeRate ??
+    (payment.currency === 'VES' ? payment.exchangeRate : null);
+
+  if (rate === null || rate.trim() === '') return null;
+
+  try {
+    return new Big(rate).gt(0) ? rate : null;
+  } catch {
+    return null;
+  }
+}
+
+function formatVES(value: string): string {
+  const amount = Number(value);
+
+  if (!Number.isFinite(amount)) return 'Bs. 0,00';
+
+  return `Bs. ${new Intl.NumberFormat('es-VE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount)}`;
+}
+
 function getCustomerName(
   customer: { name?: string } | string | null | undefined,
 ): string {
@@ -77,6 +106,7 @@ export default function ReceivablesManager() {
     useState<ReceivableSale | null>(null);
 
   const [amountReceived, setAmountReceived] = useState('');
+  const [paymentReference, setPaymentReference] = useState('');
   const [currency, setCurrency] = useState<'USD' | 'VES'>('USD');
   const [paymentMethod, setPaymentMethod] =
     useState<CustomerPaymentMethod>('Efectivo');
@@ -93,6 +123,50 @@ export default function ReceivablesManager() {
     response: RegisterCustomerPaymentResponse;
     customerName: string;
   } | null>(null);
+
+  const [historySale, setHistorySale] =
+    useState<ReceivableSale | null>(null);
+
+  const paymentHistoryQuery = useCustomerPaymentHistory(
+    historySale?._id ?? null,
+  );
+
+  const paymentHistory = paymentHistoryQuery.data ?? [];
+
+  const commissionPayments = paymentHistory.filter(
+    (payment) => payment.commission != null,
+  );
+
+  const totalCommissionUSD = commissionPayments.reduce(
+    (total, payment) =>
+      total.plus(payment.commission!.amountUSD),
+    new Big(0),
+  );
+
+  const hasMissingHistoricalRate = commissionPayments.some(
+    (payment) => getHistoricalCommissionRate(payment) === null,
+  );
+
+  const totalCommissionVES = hasMissingHistoricalRate
+    ? null
+    : commissionPayments.reduce((total, payment) => {
+      const rate = getHistoricalCommissionRate(payment);
+
+      if (rate === null || payment.commission == null) return total;
+
+      const commissionVES = new Big(payment.commission.amountUSD)
+        .times(rate)
+        .round(2, Big.roundHalfUp);
+
+      return total.plus(commissionVES);
+    }, new Big(0));
+
+  const requiresPaymentReference =
+    currency === 'VES' &&
+    (paymentMethod === 'Transferencia' ||
+      paymentMethod === 'Pago Movil'
+    );
+
 
   const salesQuery = useSalesQuery({
     page,
@@ -125,6 +199,7 @@ export default function ReceivablesManager() {
     setCurrency('USD');
     setPaymentMethod('Efectivo');
     setPaymentError('');
+    setPaymentReference('');
   };
 
   const closePaymentModal = () => {
@@ -132,6 +207,7 @@ export default function ReceivablesManager() {
 
     setSelectedSale(null);
     setAmountReceived('');
+    setPaymentReference('');
     setPaymentError('');
   };
 
@@ -147,6 +223,24 @@ export default function ReceivablesManager() {
     if (!payload) {
       const rawAmount = amountReceived.trim();
       let normalizedAmount = rawAmount;
+
+      if (requiresPaymentReference) {
+        const normalizedReference = paymentReference.trim();
+
+        if (!normalizedReference) {
+          setPaymentError(
+            'Debes ingresar la referencia de la transferencia o Pago Móvil.',
+          );
+          return;
+        }
+
+        if (normalizedReference.length > 100) {
+          setPaymentError(
+            'La referencia no puede superar 100 caracteres.',
+          );
+          return;
+        }
+      }
 
       if (currency === 'VES') {
         const venezuelanFormat = /^\d{1,3}(?:\.\d{3})*,\d{2}$/;
@@ -207,6 +301,9 @@ export default function ReceivablesManager() {
           amountReceived: normalizedAmount,
           currency,
           paymentMethod,
+          ...(requiresPaymentReference
+            ? { paymentReference: paymentReference.trim() }
+            : {}),
           exchangeRate,
           exchangeRateType,
           idempotencyKey: crypto.randomUUID(),
@@ -289,8 +386,9 @@ export default function ReceivablesManager() {
       label: 'Comisión',
       render: (_value, sale) => {
         const percentage = sale.commission_percentage_snapshot?.trim();
-
-        return percentage ? `${percentage}%` : 'No disponible';
+        return percentage !== undefined && percentage !== ''
+          ? `${percentage}%`
+          : 'No disponible';
       },
     },
     {
@@ -312,17 +410,29 @@ export default function ReceivablesManager() {
       key: '__display_actions',
       label: 'Acciones',
       display: true,
-      render: (_value, sale) =>
-        activeTab === 'pending' ? (
+      render: (_value, sale) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {activeTab === 'pending' && (
+            <button
+              type="button"
+              onClick={() => openPaymentModal(sale)}
+              disabled={isPaymentPending || hasUncertainPayment}
+              className="px-3 py-2 rounded-lg bg-orange-500/15 disabled:opacity-50 text-orange-400 hover:bg-orange-500/25 transition-colors text-sm font-medium"
+            >
+              Registrar abono
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => openPaymentModal(sale)}
-            disabled={isPaymentPending || hasUncertainPayment}
-            className="px-3 py-2 rounded-lg bg-orange-500/15 disabled:opacity-50 text-orange-400 hover:bg-orange-500/25 transition-colors text-sm font-medium"
+            onClick={() => setHistorySale(sale)}
+            className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/10 text-white hover:bg-white/15 transition-colors text-sm font-medium"
           >
-            Registrar abono
+            <History size={15} />
+            Historial
           </button>
-        ) : null,
+        </div>
+      ),
     },
   ];
 
@@ -614,6 +724,30 @@ export default function ReceivablesManager() {
                 ))}
               </select>
             </div>
+            {requiresPaymentReference && (
+              <div>
+                <label
+                  htmlFor="payment-reference"
+                  className="block text-sm font-medium text-gray-300 mb-2"
+                >
+                  Referencia bancaria
+                </label>
+
+                <input
+                  id="payment-reference"
+                  type="text"
+                  value={paymentReference}
+                  onChange={(event) =>
+                    setPaymentReference(event.target.value)
+                  }
+                  maxLength={100}
+                  autoComplete="off"
+                  placeholder="Ingresa el número de referencia"
+                  disabled={isPaymentPending || hasUncertainPayment}
+                  className="w-full rounded-lg bg-white/5 border border-white/10 px-4 py-3 text-white outline-none focus:border-orange-400 disabled:opacity-50"
+                />
+              </div>
+            )}
 
             {currency === 'VES' && (
               <p className="text-sm text-gray-400">
@@ -803,6 +937,217 @@ export default function ReceivablesManager() {
               >
                 <X size={16} />
                 Cerrar comprobante
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+      <Modal
+        isOpen={Boolean(historySale)}
+        onClose={() => setHistorySale(null)}
+        title="Historial de comisiones"
+        icon={<History className="text-white" size={22} />}
+        className="max-w-3xl"
+      >
+        {historySale && (
+          <div className="space-y-5">
+            <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+              <p className="text-xs text-gray-400">Vendedor</p>
+              <p className="font-semibold text-white">
+                {historySale.employee_name_snapshot?.trim() || 'No disponible'}
+              </p>
+
+              <div className="mt-3">
+                <p className="text-xs text-gray-400">
+                  Porcentaje congelado en la venta
+                </p>
+                <p className="font-semibold text-white">
+                  {historySale.commission_percentage_snapshot != null
+                    ? `${historySale.commission_percentage_snapshot}%`
+                    : 'No disponible'}
+                </p>
+              </div>
+            </div>
+
+            {paymentHistoryQuery.isLoading && (
+              <div className="flex items-center justify-center gap-2 py-8 text-gray-400">
+                <Loader2 className="animate-spin" size={18} />
+                Consultando historial...
+              </div>
+            )}
+
+            {paymentHistoryQuery.isError && (
+              <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
+                No se pudo cargar el historial de pagos y comisiones.
+                <button
+                  type="button"
+                  onClick={() => void paymentHistoryQuery.refetch()}
+                  className="ml-2 underline font-semibold"
+                >
+                  Reintentar
+                </button>
+              </div>
+            )}
+
+            {!paymentHistoryQuery.isLoading &&
+              !paymentHistoryQuery.isError &&
+              paymentHistory.length === 0 && (
+                <p className="py-8 text-center text-sm text-gray-400">
+                  Esta venta todavía no tiene abonos registrados.
+                </p>
+              )}
+
+            {!paymentHistoryQuery.isLoading &&
+              !paymentHistoryQuery.isError &&
+              paymentHistory.length > 0 && (
+                <>
+                  <div className="space-y-3">
+                    {paymentHistory.map((payment) => {
+                      const historicalRate = getHistoricalCommissionRate(payment);
+
+                      const commissionVES =
+                        payment.commission && historicalRate !== null
+                          ? new Big(payment.commission.amountUSD)
+                            .times(historicalRate)
+                            .toFixed(2, Big.roundHalfUp)
+                          : null;
+
+                      const requiresReference =
+                        payment.currency === 'VES' &&
+                        (payment.paymentMethod === 'Transferencia' ||
+                          payment.paymentMethod === 'Pago Movil');
+
+                      return (
+                        <article
+                          key={payment.id}
+                          className="rounded-xl border border-white/10 bg-white/5 p-4 space-y-3"
+                        >
+                          <div className="flex flex-wrap justify-between gap-2">
+                            <div>
+                              <p className="font-semibold text-white">
+                                {payment.paymentMethod}
+                              </p>
+                              <p className="text-xs text-gray-400">
+                                {new Date(payment.date).toLocaleString('es-VE')}
+                              </p>
+                            </div>
+
+                            <span className="text-sm font-semibold text-white">
+                              {formatUSD(payment.amountAppliedUSD)}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                            <div>
+                              <p className="text-xs text-gray-400">
+                                Importe recibido
+                              </p>
+                              <p className="text-white">
+                                {payment.currency === 'VES'
+                                  ? formatVES(payment.amountReceived)
+                                  : formatUSD(payment.amountReceived)}
+                              </p>
+                            </div>
+
+                            <div>
+                              <p className="text-xs text-gray-400">
+                                Aplicado a la deuda
+                              </p>
+                              <p className="text-white">
+                                {formatUSD(payment.amountAppliedUSD)}
+                              </p>
+                            </div>
+
+                            <div>
+                              <p className="text-xs text-gray-400">
+                                Comisión generada
+                              </p>
+                              <p className="font-semibold text-emerald-400">
+                                {payment.commission
+                                  ? formatUSD(payment.commission.amountUSD)
+                                  : 'No registrada'}
+                              </p>
+                            </div>
+
+                            <div>
+                              <p className="text-xs text-gray-400">
+                                Comisión equivalente en VES
+                              </p>
+                              <p className="font-semibold text-white">
+                                {commissionVES !== null
+                                  ? formatVES(commissionVES)
+                                  : 'No disponible'}
+                              </p>
+                            </div>
+
+                            <div>
+                              <p className="text-xs text-gray-400">
+                                Tasa histórica para comisión
+                              </p>
+                              <p className="text-white">
+                                {historicalRate !== null
+                                  ? `${historicalRate} Bs/USD`
+                                  : 'No disponible'}
+                              </p>
+                            </div>
+
+                            {requiresReference && (
+                              <div>
+                                <p className="text-xs text-gray-400">
+                                  Referencia bancaria
+                                </p>
+                                <p className="font-mono text-white break-all">
+                                  {payment.paymentReference || 'No registrada'}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+
+                          {payment.commission && (
+                            <p className="border-t border-white/10 pt-2 text-xs text-gray-400">
+                              Comisión de {payment.commission.employeeName}:
+                              {' '}
+                              {payment.commission.percentage}%
+                            </p>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+
+                  <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4 space-y-3">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-sm text-gray-300">
+                        Comisión total USD
+                      </span>
+                      <span className="font-bold text-emerald-400">
+                        {formatUSD(totalCommissionUSD.toFixed(2, Big.roundHalfUp))}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between gap-3">
+                      <span className="text-sm text-gray-300">
+                        Comisión total VES
+                      </span>
+                      <span className="font-bold text-white text-right">
+                        {totalCommissionVES !== null
+                          ? formatVES(
+                            totalCommissionVES.toFixed(2, Big.roundHalfUp),
+                          )
+                          : 'No disponible: faltan tasas históricas'}
+                      </span>
+                    </div>
+                  </div>
+                </>
+              )}
+
+            <div className="flex justify-end border-t border-white/10 pt-4">
+              <button
+                type="button"
+                onClick={() => setHistorySale(null)}
+                className="rounded-lg bg-white/10 px-4 py-2 text-sm font-medium text-white hover:bg-white/15"
+              >
+                Cerrar
               </button>
             </div>
           </div>

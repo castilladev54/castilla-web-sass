@@ -20,6 +20,7 @@ import ReceivablesManager from './ReceivablesManager';
 import {
   useSalesQuery,
   useRegisterCustomerPayment,
+  useCustomerPaymentHistory,
   type RegisterCustomerPaymentResponse,
 } from '../hooks/queries/useSaleQueries';
 import { useExchangeRateQuery } from '../hooks/queries/useExchangeRateQueries';
@@ -32,6 +33,7 @@ if (typeof crypto === 'undefined' || !(crypto as any).randomUUID) {
 vi.mock('../hooks/queries/useSaleQueries', () => ({
   useSalesQuery: vi.fn(),
   useRegisterCustomerPayment: vi.fn(),
+  useCustomerPaymentHistory: vi.fn(),
 }));
 
 vi.mock('../hooks/queries/useExchangeRateQueries', () => ({
@@ -40,6 +42,14 @@ vi.mock('../hooks/queries/useExchangeRateQueries', () => ({
 
 const mockRefetch = vi.fn();
 const mockMutateAsync = vi.fn();
+
+const mockPaymentHistory = {
+  data: [],
+  isLoading: false,
+  isError: false,
+  error: null,
+  refetch: vi.fn(),
+};
 
 type ReceivableSale = Sale & {
   paid_amount?: string;
@@ -159,8 +169,12 @@ describe('ReceivablesManager', () => {
     vi.mocked(useExchangeRateQuery).mockReturnValue({
       refetch: vi.fn(),
     } as unknown as ReturnType<typeof useExchangeRateQuery>);
+    vi.mocked(useCustomerPaymentHistory).mockReturnValue(
+      mockPaymentHistory as unknown as ReturnType<
+        typeof useCustomerPaymentHistory
+      >,
+    );
   });
-
   it('renderiza las cuentas pendientes con sus saldos', () => {
     render(<ReceivablesManager />);
     expect(
@@ -174,7 +188,6 @@ describe('ReceivablesManager', () => {
       screen.getByRole('button', { name: 'Registrar abono' })
     ).not.toBeNull();
   });
-
   it('consulta las cuentas saldadas al cambiar de pestaña', async () => {
     render(<ReceivablesManager />);
     const tablist = screen.getByRole('tablist');
@@ -190,7 +203,6 @@ describe('ReceivablesManager', () => {
       });
     });
   });
-
   it('muestra el error y permite reintentar la consulta', () => {
     configureSalesQuery({
       isError: true,
@@ -208,7 +220,6 @@ describe('ReceivablesManager', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(mockRefetch).toHaveBeenCalledTimes(1);
   });
-
   it('conserva los datos anteriores y advierte si falla la actualización', () => {
     configureSalesQuery({ isError: true });
     render(<ReceivablesManager />);
@@ -217,7 +228,6 @@ describe('ReceivablesManager', () => {
       screen.getByText(/datos anteriores, que podrían estar desactualizados/)
     ).not.toBeNull();
   });
-
   it('muestra el estado vacío cuando no existen cuentas pendientes', () => {
     configureSalesQuery({
       data: {
@@ -235,7 +245,6 @@ describe('ReceivablesManager', () => {
       screen.getByText('Las ventas a crédito aparecerán aquí.')
     ).not.toBeNull();
   });
-
   // New tests
   it('abre y cierra el modal de registro de abono', async () => {
     render(<ReceivablesManager />);
@@ -253,7 +262,6 @@ describe('ReceivablesManager', () => {
       ).toBeNull();
     });
   });
-
   it('rechaza un importe inválido sin registrar el abono', async () => {
     render(<ReceivablesManager />);
 
@@ -278,8 +286,6 @@ describe('ReceivablesManager', () => {
     expect(mockMutateAsync).not.toHaveBeenCalled();
     expect(mockRefetch).not.toHaveBeenCalled();
   });
-
-
   // New test: successful USD payment
   it('registra correctamente un abono en USD', async () => {
     mockMutateAsync.mockResolvedValueOnce(
@@ -360,7 +366,6 @@ describe('ReceivablesManager', () => {
       ).toBeNull();
     });
   });
-
   it('rechaza un abono en VES si no existe tasa comercial manual', async () => {
     const mockRateRefetch = vi.fn().mockResolvedValue({
       data: {
@@ -401,7 +406,6 @@ describe('ReceivablesManager', () => {
     expect(mockRateRefetch).toHaveBeenCalledTimes(1);
     expect(mockMutateAsync).not.toHaveBeenCalled();
   });
-
   it('rechaza un importe con formato inválido para VES', async () => {
     render(<ReceivablesManager />);
 
@@ -429,7 +433,6 @@ describe('ReceivablesManager', () => {
 
     expect(mockMutateAsync).not.toHaveBeenCalled();
   });
-
   it('registra correctamente un abono en VES convirtiendo formato venezolano a canónico', async () => {
     mockMutateAsync.mockResolvedValueOnce(
       createPaymentResponse({
@@ -612,5 +615,217 @@ describe('ReceivablesManager', () => {
 
     expect(screen.getAllByText('No disponible')).toHaveLength(2);
   });
+  it('muestra el historial y calcula las comisiones con las tasas históricas', () => {
+    vi.mocked(useCustomerPaymentHistory).mockReturnValue({
+      data: [
+        {
+          id: 'payment-001',
+          date: '2026-12-17T01:45:57.000Z',
+          amountReceived: '50000',
+          currency: 'VES',
+          amountAppliedUSD: '50.00',
+          exchangeRate: '1000',
+          commissionExchangeRate: '1000',
+          paymentReference: '123456789',
+          exchangeRateType: 'COMERCIAL',
+          paymentMethod: 'Transferencia',
+          commission: {
+            employeeName: 'Soto Rosa',
+            percentage: '8.50',
+            amountUSD: '4.25',
+          },
+        },
+        {
+          id: 'payment-002',
+          date: '2026-12-17T02:31:52.000Z',
+          amountReceived: '20.00',
+          currency: 'USD',
+          amountAppliedUSD: '20.00',
+          exchangeRate: null,
+          commissionExchangeRate: '1100',
+          paymentReference: null,
+          exchangeRateType: 'NO_APLICA',
+          paymentMethod: 'Divisas',
+          commission: {
+            employeeName: 'Soto Rosa',
+            percentage: '8.50',
+            amountUSD: '1.70',
+          },
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useCustomerPaymentHistory>);
 
+    configureSalesQuery({
+      data: {
+        sales: [
+          {
+            ...sale,
+            employee_name_snapshot: 'Soto Rosa',
+            commission_percentage_snapshot: '8.50',
+          },
+        ],
+        total: 1,
+        totalPages: 1,
+        currentPage: 1,
+      },
+    });
+    render(<ReceivablesManager />);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Historial' }),
+    );
+
+    expect(
+      screen.getByRole('heading', { name: 'Historial de comisiones' }),
+    ).not.toBeNull();
+
+    expect(screen.getAllByText('Soto Rosa')).toHaveLength(2);
+    expect(screen.getByText('123456789')).not.toBeNull();
+
+    expect(screen.getByText('1000 Bs/USD')).not.toBeNull();
+    expect(screen.getByText('1100 Bs/USD')).not.toBeNull();
+
+    // 4.25 × 1000 + 1.70 × 1100 = 6,120.00 VES
+    expect(screen.getByText('Bs. 6.120,00')).not.toBeNull();
+
+    // 4.25 + 1.70 = 5.95 USD
+    expect(screen.getByText('$5.95')).not.toBeNull();
+  });
+  it('no calcula la comisión VES de un pago USD sin tasa histórica', () => {
+    vi.mocked(useCustomerPaymentHistory).mockReturnValue({
+      data: [
+        {
+          id: 'payment-usd-no-rate',
+          date: '2026-12-17T02:31:52.000Z',
+          amountReceived: '20.00',
+          currency: 'USD',
+          amountAppliedUSD: '20.00',
+          exchangeRate: null,
+          commissionExchangeRate: null,
+          paymentReference: null,
+          exchangeRateType: 'NO_APLICA',
+          paymentMethod: 'Divisas',
+          commission: {
+            employeeName: 'Soto Rosa',
+            percentage: '8.50',
+            amountUSD: '1.70',
+          },
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useCustomerPaymentHistory>);
+
+    configureSalesQuery({
+      data: {
+        sales: [
+          {
+            ...sale,
+            employee_name_snapshot: 'Soto Rosa',
+            commission_percentage_snapshot: '8.50',
+          },
+        ],
+        total: 1,
+        totalPages: 1,
+        currentPage: 1,
+      },
+    });
+
+    render(<ReceivablesManager />);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Historial' }),
+    );
+
+    expect(
+      screen.getByRole('heading', { name: 'Historial de comisiones' }),
+    ).not.toBeNull();
+
+    // La comisión USD sí debe conservarse.
+    expect(screen.getAllByText('$1.70')).toHaveLength(2);
+
+    // No hay tasa histórica para convertirla a VES.
+    expect(screen.getAllByText('No disponible')).toHaveLength(2);
+
+    expect(
+      screen.getByText('No disponible: faltan tasas históricas'),
+    ).not.toBeNull();
+  });
+  it('redondea cada comisión VES antes de calcular el total', () => {
+    vi.mocked(useCustomerPaymentHistory).mockReturnValue({
+      data: [
+        {
+          id: 'payment-rounding-001',
+          date: '2026-12-17T01:45:57.000Z',
+          amountReceived: '0.005',
+          currency: 'USD',
+          amountAppliedUSD: '0.005',
+          exchangeRate: null,
+          commissionExchangeRate: '1',
+          paymentReference: null,
+          exchangeRateType: 'NO_APLICA',
+          paymentMethod: 'Divisas',
+          commission: {
+            employeeName: 'Soto Rosa',
+            percentage: '8.50',
+            amountUSD: '0.005',
+          },
+        },
+        {
+          id: 'payment-rounding-002',
+          date: '2026-12-17T02:31:52.000Z',
+          amountReceived: '0.005',
+          currency: 'USD',
+          amountAppliedUSD: '0.005',
+          exchangeRate: null,
+          commissionExchangeRate: '1',
+          paymentReference: null,
+          exchangeRateType: 'NO_APLICA',
+          paymentMethod: 'Divisas',
+          commission: {
+            employeeName: 'Soto Rosa',
+            percentage: '8.50',
+            amountUSD: '0.005',
+          },
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useCustomerPaymentHistory>);
+
+    configureSalesQuery({
+      data: {
+        sales: [
+          {
+            ...sale,
+            employee_name_snapshot: 'Soto Rosa',
+            commission_percentage_snapshot: '8.50',
+          },
+        ],
+        total: 1,
+        totalPages: 1,
+        currentPage: 1,
+      },
+    });
+
+    render(<ReceivablesManager />);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Historial' }),
+    );
+
+    // Cada comisión: 0.005 × 1 = 0.01 VES después del redondeo.
+    expect(screen.getAllByText('Bs. 0,01')).toHaveLength(2);
+
+    // El total debe sumar los importes ya redondeados: 0.01 + 0.01.
+    expect(screen.getByText('Bs. 0,02')).not.toBeNull();
+  });
 });
