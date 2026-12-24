@@ -11,3 +11,77 @@
     print-color-adjust: exact !important;
   }
 }
+
+/* =================================
+   NAVIDAD - NEVADA AMBIENTAL
+================================= */
+
+.snowfall {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+.snowfall__layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-repeat: repeat;
+}
+
+.snowfall__layer--back {
+  opacity: 0.35;
+  background-image:
+    radial-gradient(2px 2px at 30px 40px, white 98%, transparent),
+    radial-gradient(2px 2px at 130px 120px, white 98%, transparent);
+  background-size: 180px 180px;
+  animation: snowfall-back 22s linear infinite;
+}
+
+.snowfall__layer--middle {
+  opacity: 0.5;
+  background-image:
+    radial-gradient(2.5px 2.5px at 60px 80px, white 98%, transparent),
+    radial-gradient(2px 2px at 170px 30px, white 98%, transparent);
+  background-size: 240px 240px;
+  animation: snowfall-middle 16s linear infinite;
+}
+
+.snowfall__layer--front {
+  opacity: 0.3;
+  background-image:
+    radial-gradient(3px 3px at 90px 60px, white 98%, transparent),
+    radial-gradient(2.5px 2.5px at 200px 180px, white 98%, transparent);
+  background-size: 300px 300px;
+  animation: snowfall-front 12s linear infinite;
+}
+
+@keyframes snowfall-back {
+  from { background-position: 0 0; }
+  to { background-position: 20px 180px; }
+}
+
+@keyframes snowfall-middle {
+  from { background-position: 0 0; }
+  to { background-position: -30px 240px; }
+}
+
+@keyframes snowfall-front {
+  from { background-position: 0 0; }
+  to { background-position: 35px 300px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snowfall__layer {
+    animation: none !important;
+  }
+}
+
+@media print {
+  .snowfall {
+    display: none !important;
+  }
+}

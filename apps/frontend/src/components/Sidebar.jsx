@@ -71,8 +71,16 @@ const Sidebar = ({ isOpen, setIsOpen, activeTab, setActiveTab }) => {
           <header className="flex items-center justify-between p-4 h-20 border-b border-transparent">
             {isOpen && (
               <div className="flex items-center gap-3 overflow-hidden text-orange-500">
-                <div className="font-bold text-2xl tracking-wide whitespace-nowrap overflow-hidden">
-                  CastillaWeb
+                <div className="flex items-center gap-2">
+                  <div className="relative font-bold text-2xl tracking-wide whitespace-nowrap overflow-visible text-orange-500">
+                    CastillaWeb☃
+
+                    <span className="absolute -top-1 -left-1 text-lg rotate-[-20deg]">
+                      🎅
+                    </span>
+                  </div>
+
+
                 </div>
               </div>
             )}
@@ -122,9 +130,8 @@ const Sidebar = ({ isOpen, setIsOpen, activeTab, setActiveTab }) => {
                 <li>
                   <button
                     onClick={() => navigate("/select-branch")}
-                    className={`w-full flex items-center gap-3 p-3 rounded-xl transition-colors ${
-                      isDarkMode ? "hover:bg-white/10" : "hover:bg-gray-200"
-                    }`}
+                    className={`w-full flex items-center gap-3 p-3 rounded-xl transition-colors ${isDarkMode ? "hover:bg-white/10" : "hover:bg-gray-200"
+                      }`}
                   >
                     <Building2 size={22} className="shrink-0" />
                     {isOpen && (
