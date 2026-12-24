@@ -694,6 +694,49 @@ describe('ReceivablesManager', () => {
 
     // 4.25 + 1.70 = 5.95 USD
     expect(screen.getByText('$5.95')).not.toBeNull();
+    // Verifica la impresión del historial sin abrir el diálogo del navegador.
+    vi.useFakeTimers();
+
+    try {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Imprimir historial' }),
+      );
+
+      const iframe = document.querySelector('iframe');
+
+      expect(iframe).not.toBeNull();
+
+      const printMock = vi.fn();
+      
+      const printedDocument = iframe!.contentDocument;
+
+      expect(printedDocument?.body.textContent).toContain('Soto Rosa');
+      expect(printedDocument?.body.textContent).toContain('123456789');
+      expect(printedDocument?.body.textContent).toContain('$5.95');
+
+      // Ejecuta el temporizador que invoca window.print().
+      vi.advanceTimersByTime(250);
+
+      expect(printMock).toHaveBeenCalledOnce();
+
+      // Los controles permanecen en el DOM, pero se ocultan al imprimir.
+      const printStyles = Array.from(
+        printedDocument?.querySelectorAll('style') ?? [],
+      )
+        .map((style) => style.textContent ?? '')
+        .join('\n');
+
+      expect(printStyles).toMatch(
+        /\.history-print-actions\s*\{\s*display:\s*none\s*!important;\s*\}/,
+      );
+
+      // Ejecuta el temporizador que elimina el iframe.
+      vi.advanceTimersByTime(1500);
+
+      expect(document.querySelector('iframe')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('no calcula la comisión VES de un pago USD sin tasa histórica', () => {
     vi.mocked(useCustomerPaymentHistory).mockReturnValue({
@@ -828,4 +871,5 @@ describe('ReceivablesManager', () => {
     // El total debe sumar los importes ya redondeados: 0.01 + 0.01.
     expect(screen.getByText('Bs. 0,02')).not.toBeNull();
   });
+
 });

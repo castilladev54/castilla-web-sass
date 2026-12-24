@@ -116,6 +116,7 @@ export default function ReceivablesManager() {
     useRef<RegisterCustomerPaymentPayload | null>(null);
 
   const receiptPrintRef = useRef<HTMLDivElement | null>(null);
+  const historyPrintRef = useRef<HTMLDivElement | null>(null);
 
   const [hasUncertainPayment, setHasUncertainPayment] =
     useState(false);
@@ -531,6 +532,125 @@ export default function ReceivablesManager() {
       }
     }, 250);
   };
+
+
+  const handlePrintCommissionHistory = () => {
+    const historyElement = historyPrintRef.current;
+
+    if (
+      !historyElement ||
+      paymentHistoryQuery.isLoading ||
+      paymentHistoryQuery.isError
+    ) {
+      return;
+    }
+
+    const iframe = document.createElement('iframe');
+
+    iframe.setAttribute(
+      'style',
+      'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;',
+    );
+
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow?.document;
+
+    if (!doc) {
+      document.body.removeChild(iframe);
+      return;
+    }
+
+    const styleTags = Array.from(
+      document.querySelectorAll('style, link[rel="stylesheet"]'),
+    )
+      .map((tag) => tag.outerHTML)
+      .join('\n');
+
+    doc.open();
+    doc.write(`
+      <!DOCTYPE html>
+      <html lang="es">
+        <head>
+          <meta charset="UTF-8">
+          <title>Historial de comisiones</title>
+          ${styleTags}
+          <style>
+            @page {
+              size: A4 portrait;
+              margin: 15mm;
+            }
+
+            *, *::before, *::after {
+              box-sizing: border-box;
+            }
+
+            html, body {
+              margin: 0;
+              padding: 0;
+              background: #fff !important;
+              color: #111827 !important;
+              font-family: Arial, sans-serif;
+              font-size: 12px;
+            }
+
+            .history-print-content {
+              width: 100%;
+              padding: 12px;
+              background: #fff !important;
+              color: #111827 !important;
+            }
+
+            .history-print-content * {
+              color: #111827 !important;
+              background-color: transparent !important;
+              border-color: #d1d5db !important;
+              break-inside: avoid;
+            }
+
+            .history-print-actions {
+              display: none !important;
+            }
+
+            .history-print-content article {
+              margin-bottom: 12px;
+            }
+
+            .history-print-content p {
+              overflow-wrap: anywhere;
+            }
+          </style>
+        </head>
+        <body>
+          <main class="history-print-content">
+            <h1>Historial de comisiones</h1>
+            ${historyElement.innerHTML}
+          </main>
+        </body>
+      </html>
+    `);
+
+    doc.close();
+
+    window.setTimeout(() => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch (error) {
+        console.error(
+          'Error al imprimir historial de comisiones:',
+          error,
+        );
+      } finally {
+        window.setTimeout(() => {
+          if (document.body.contains(iframe)) {
+            document.body.removeChild(iframe);
+          }
+        }, 1500);
+      }
+    }, 250);
+  };
+
 
   return (
     <section
@@ -950,7 +1070,9 @@ export default function ReceivablesManager() {
         className="max-w-3xl"
       >
         {historySale && (
-          <div className="space-y-5">
+          <div
+            ref={historyPrintRef}
+            className="space-y-5">
             <div className="rounded-xl border border-white/10 bg-white/5 p-4">
               <p className="text-xs text-gray-400">Vendedor</p>
               <p className="font-semibold text-white">
@@ -1140,8 +1262,20 @@ export default function ReceivablesManager() {
                   </div>
                 </>
               )}
+            <div className="history-print-actions flex justify-end gap-2 border-t border-white/10 pt-4">
+              <button
+                type="button"
+                onClick={handlePrintCommissionHistory}
+                disabled={
+                  paymentHistoryQuery.isLoading ||
+                  paymentHistoryQuery.isError
+                }
+                className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Printer size={16} />
+                Imprimir historial
+              </button>
 
-            <div className="flex justify-end border-t border-white/10 pt-4">
               <button
                 type="button"
                 onClick={() => setHistorySale(null)}
