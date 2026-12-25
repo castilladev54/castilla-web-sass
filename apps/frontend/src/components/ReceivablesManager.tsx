@@ -135,12 +135,16 @@ export default function ReceivablesManager() {
   const paymentHistory = paymentHistoryQuery.data ?? [];
 
   const commissionPayments = paymentHistory.filter(
-    (payment) => payment.commission != null,
+    (
+      payment,
+    ): payment is typeof payment & {
+      commission: NonNullable<typeof payment.commission>;
+    } => payment.commission != null,
   );
 
   const totalCommissionUSD = commissionPayments.reduce(
     (total, payment) =>
-      total.plus(payment.commission!.amountUSD),
+      total.plus(payment.commission.amountUSD),
     new Big(0),
   );
 
