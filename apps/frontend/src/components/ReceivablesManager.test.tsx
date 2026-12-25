@@ -707,7 +707,18 @@ describe('ReceivablesManager', () => {
       expect(iframe).not.toBeNull();
 
       const printMock = vi.fn();
-      
+      const focusMock = vi.fn();
+
+      Object.defineProperty(iframe!.contentWindow, 'print', {
+        configurable: true,
+        value: printMock,
+      });
+
+      Object.defineProperty(iframe!.contentWindow, 'focus', {
+        configurable: true,
+        value: focusMock,
+      });
+
       const printedDocument = iframe!.contentDocument;
 
       expect(printedDocument?.body.textContent).toContain('Soto Rosa');
