@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
-import { CreditCard, Wallet, X, Loader2, Printer, History } from 'lucide-react';
+import { CreditCard, Wallet, X, Loader2, Printer, History, } from 'lucide-react';
 import Big from 'big.js';
 import DataTable, {
   type DataTableColumn,
@@ -416,25 +416,51 @@ export default function ReceivablesManager() {
       label: 'Acciones',
       display: true,
       render: (_value, sale) => (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex flex-row flex-nowrap items-center gap-2">
           {activeTab === 'pending' && (
             <button
               type="button"
               onClick={() => openPaymentModal(sale)}
               disabled={isPaymentPending || hasUncertainPayment}
-              className="px-3 py-2 rounded-lg bg-orange-500/15 disabled:opacity-50 text-orange-400 hover:bg-orange-500/25 transition-colors text-sm font-medium"
+              title="Registrar abono"
+              aria-label="Registrar abono"
+              className="
+          inline-flex h-11 w-11 shrink-0
+          items-center justify-center
+          rounded-xl
+          bg-orange-500/15 text-orange-400
+          border border-orange-500/20
+          hover:bg-orange-500 hover:text-white
+          disabled:opacity-40 disabled:cursor-not-allowed
+          transition-all duration-200
+          active:scale-95
+          focus-visible:outline-none
+          focus-visible:ring-2 focus-visible:ring-orange-400
+        "
             >
-              Registrar abono
+              <Wallet size={20} strokeWidth={2} />
             </button>
           )}
 
           <button
             type="button"
             onClick={() => setHistorySale(sale)}
-            className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/10 text-white hover:bg-white/15 transition-colors text-sm font-medium"
+            title="Historial"
+            aria-label="Historial"
+            className="
+        inline-flex h-11 w-11 shrink-0
+        items-center justify-center
+        rounded-xl
+        bg-slate-500/10 text-slate-400
+        border border-slate-500/20
+        hover:bg-slate-500/20 hover:text-white
+        transition-all duration-200
+        active:scale-95
+        focus-visible:outline-none
+        focus-visible:ring-2 focus-visible:ring-slate-400
+      "
           >
-            <History size={15} />
-            Historial
+            <History size={20} strokeWidth={2} />
           </button>
         </div>
       ),
