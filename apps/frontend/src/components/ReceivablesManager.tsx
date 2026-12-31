@@ -766,6 +766,7 @@ export default function ReceivablesManager() {
         columns={columns}
         data={sales}
         isLoading={salesQuery.isLoading}
+        maxHeight={560}
         emptyMessage={
           activeTab === 'pending'
             ? 'No hay cuentas pendientes.'

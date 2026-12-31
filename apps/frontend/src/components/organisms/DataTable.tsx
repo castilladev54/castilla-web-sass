@@ -33,6 +33,7 @@ interface DataTableProps<T> {
   onPageChange?: (page: number) => void;
   className?: string;
   getRowKey?: (row: T, index: number) => string | number;
+  maxHeight?: number;
 }
 
 const DataTable = <T,>({
@@ -50,6 +51,7 @@ const DataTable = <T,>({
   onPageChange,
   className = '',
   getRowKey,
+  maxHeight,
 }: DataTableProps<T>) => {
   const hasActions = onEdit || onDelete;
 
@@ -68,7 +70,10 @@ const DataTable = <T,>({
         />
       ) : (
         <>
-          <div className="overflow-x-auto">
+          <div
+            className={maxHeight ? 'overflow-auto' : 'overflow-x-auto'}
+            style={maxHeight ? { maxHeight: `${maxHeight}px` } : undefined}
+          >
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-white/5 bg-black/20 text-gray-400 text-xs sm:text-sm uppercase tracking-wider">
@@ -76,13 +81,24 @@ const DataTable = <T,>({
                     <th
                       key={col.key as string}
                       scope="col"
-                      className={`px-4 py-3 sm:px-6 sm:py-4 font-medium ${col.headerClassName ?? ''}`}
+                      className={`
+          px-4 py-3 sm:px-6 sm:py-4 font-medium
+          ${maxHeight ? 'sticky top-0 z-10 bg-[#1a1a24]' : ''}
+          ${col.headerClassName ?? ''}
+        `}
                     >
                       {col.label}
                     </th>
                   ))}
+
                   {hasActions && (
-                    <th scope="col" className="px-4 py-3 sm:px-6 sm:py-4 font-medium text-right">
+                    <th
+                      scope="col"
+                      className={`
+          px-4 py-3 sm:px-6 sm:py-4 font-medium text-right
+          ${maxHeight ? 'sticky top-0 z-10 bg-[#1a1a24]' : ''}
+        `}
+                    >
                       Acciones
                     </th>
                   )}
