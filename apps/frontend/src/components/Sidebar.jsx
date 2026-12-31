@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "../store/authStore";
 import PermissionGuard from "./PermissionGuard";
+import castilla2027 from "../assets/2027.png"
 
 const Sidebar = ({ isOpen, setIsOpen, activeTab, setActiveTab }) => {
   const { user, logout } = useAuthStore();
@@ -72,15 +73,11 @@ const Sidebar = ({ isOpen, setIsOpen, activeTab, setActiveTab }) => {
             {isOpen && (
               <div className="flex items-center gap-3 overflow-hidden text-orange-500">
                 <div className="flex items-center gap-2">
-                  <div className="relative font-bold text-2xl tracking-wide whitespace-nowrap overflow-visible text-orange-500">
-                    CastillaWeb☃
-
-                    <span className="absolute -top-1 -left-1 text-lg rotate-[-20deg]">
-                      🎅
-                    </span>
-                  </div>
-
-
+                  <img
+                    src={castilla2027}
+                    alt="CastillaWeb 2027"
+                    className="h-14 w-auto max-w-full object-contain"
+                  />
                 </div>
               </div>
             )}
