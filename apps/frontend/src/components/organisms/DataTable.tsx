@@ -82,7 +82,8 @@ const DataTable = <T,>({
                       key={col.key as string}
                       scope="col"
                       className={`
-          px-4 py-3 sm:px-6 sm:py-4 font-medium
+          px-2 py-2 sm:px-4 sm:py-3 lg:px-6 lg:py-4
+          font-medium
           ${maxHeight ? 'sticky top-0 z-10 bg-[#1a1a24]' : ''}
           ${col.headerClassName ?? ''}
         `}
@@ -95,7 +96,8 @@ const DataTable = <T,>({
                     <th
                       scope="col"
                       className={`
-          px-4 py-3 sm:px-6 sm:py-4 font-medium text-right
+          px-2 py-2 sm:px-4 sm:py-3 lg:px-6 lg:py-4
+          font-medium text-right whitespace-nowrap
           ${maxHeight ? 'sticky top-0 z-10 bg-[#1a1a24]' : ''}
         `}
                     >
@@ -122,7 +124,7 @@ const DataTable = <T,>({
                       {columns.map((col) => (
                         <td
                           key={col.key as string}
-                          className={`px-4 py-3 sm:px-6 sm:py-4 text-gray-300 text-sm ${col.className ?? ''}`}
+                          className={`px-2 py-2 sm:px-4 sm:py-3 lg:px-6 lg:py-4 text-gray-300 text-xs sm:text-sm ${col.className ?? ''}`}
                         >
                           {isDisplayColumn(col)
                             ? col.render(undefined, row)

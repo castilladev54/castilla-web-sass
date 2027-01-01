@@ -367,6 +367,8 @@ export default function ReceivablesManager() {
     {
       key: 'createdAt',
       label: 'Fecha',
+      className: 'hidden sm:table-cell',
+      headerClassName: 'hidden sm:table-cell',
       render: (_value, sale) =>
         new Date(sale.createdAt).toLocaleDateString('es-VE'),
     },
@@ -383,12 +385,16 @@ export default function ReceivablesManager() {
     {
       key: 'employee_name_snapshot',
       label: 'Vendedor',
+      className: 'hidden sm:table-cell',
+      headerClassName: 'hidden sm:table-cell',
       render: (_value, sale) =>
         sale.employee_name_snapshot?.trim() || 'No disponible',
     },
     {
       key: 'commission_percentage_snapshot',
       label: 'Comisión',
+      className: 'hidden sm:table-cell',
+      headerClassName: 'hidden sm:table-cell',
       render: (_value, sale) => {
         const percentage = sale.commission_percentage_snapshot?.trim();
         return percentage !== undefined && percentage !== ''
@@ -415,8 +421,10 @@ export default function ReceivablesManager() {
       key: '__display_actions',
       label: 'Acciones',
       display: true,
+      className: 'whitespace-nowrap',
+      headerClassName: 'whitespace-nowrap',
       render: (_value, sale) => (
-        <div className="inline-flex flex-row flex-nowrap items-center gap-2">
+        <div className="inline-flex flex-row flex-nowrap items-center gap-1.5 sm:gap-2">
           {activeTab === 'pending' && (
             <button
               type="button"
@@ -425,7 +433,7 @@ export default function ReceivablesManager() {
               title="Registrar abono"
               aria-label="Registrar abono"
               className="
-          inline-flex h-11 w-11 shrink-0
+          inline-flex h-10 w-10 sm:h-11 sm:w-11 shrink-0
           items-center justify-center
           rounded-xl
           bg-orange-500/15 text-orange-400
@@ -448,7 +456,7 @@ export default function ReceivablesManager() {
             title="Historial"
             aria-label="Historial"
             className="
-        inline-flex h-11 w-11 shrink-0
+        inline-flex h-10 w-10 sm:h-11 sm:w-11 shrink-0
         items-center justify-center
         rounded-xl
         bg-slate-500/10 text-slate-400
