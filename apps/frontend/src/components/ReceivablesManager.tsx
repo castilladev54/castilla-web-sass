@@ -6,6 +6,9 @@ import DataTable, {
   type DataTableColumn,
 } from './organisms/DataTable';
 import Modal from './molecules/Modal';
+import Pagination from './molecules/Pagination';
+import Spinner from './atoms/Spinner';
+import EmptyState from './molecules/EmptyState';
 
 import {
   useSalesQuery,
@@ -770,22 +773,151 @@ export default function ReceivablesManager() {
         </div>
       )}
 
-      <DataTable
-        columns={columns}
-        data={sales}
-        isLoading={salesQuery.isLoading}
-        maxHeight={560}
-        emptyMessage={
-          activeTab === 'pending'
-            ? 'No hay cuentas pendientes.'
-            : 'No hay cuentas saldadas.'
-        }
-        emptyDetail="Las ventas a crédito aparecerán aquí."
-        currentPage={page}
-        totalPages={totalPages}
-        onPageChange={setPage}
-        getRowKey={(sale) => sale._id}
-      />
+      {/* Vista escritorio */}
+      <div className="hidden sm:block" data-testid="desktop-receivables" >
+        <DataTable
+          columns={columns}
+          data={sales}
+          isLoading={salesQuery.isLoading}
+          maxHeight={560}
+          emptyMessage={
+            activeTab === 'pending'
+              ? 'No hay cuentas pendientes.'
+              : 'No hay cuentas saldadas.'
+          }
+          emptyDetail="Las ventas a crédito aparecerán aquí."
+          currentPage={page}
+          totalPages={totalPages}
+          onPageChange={setPage}
+          getRowKey={(sale) => sale._id}
+        />
+      </div>
+
+      {/* Vista móvil */}
+      <div className="sm:hidden space-y-3" data-testid="mobile-receivables">
+        {salesQuery.isLoading ? (
+          <div className="flex justify-center rounded-2xl border border-white/10 bg-[#1a1a24] p-10">
+            <Spinner size="lg" />
+          </div>
+        ) : sales.length === 0 ? (
+          <div className="rounded-2xl border border-white/10 bg-[#1a1a24]">
+            <EmptyState
+              message={
+                activeTab === 'pending'
+                  ? 'No hay cuentas pendientes.'
+                  : 'No hay cuentas saldadas.'
+              }
+              detail="Las ventas a crédito aparecerán aquí."
+              icon={<CreditCard size={28} />}
+            />
+          </div>
+        ) : (
+          sales.map((sale) => {
+            const percentage = sale.commission_percentage_snapshot?.trim();
+
+            return (
+              <article
+                key={sale._id}
+                className="rounded-2xl border border-white/10 bg-[#1a1a24] p-4 space-y-4"
+              >
+                {/* Cliente */}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs text-gray-500 mb-1">Cliente</p>
+                    <h3 className="font-semibold text-white break-words">
+                      {getCustomerName(sale.customer_id)}
+                    </h3>
+                  </div>
+
+                  <span className="shrink-0 text-xs text-gray-400">
+                    {new Date(sale.createdAt).toLocaleDateString('es-VE')}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-white/[0.03] p-3">
+                    <p className="text-xs text-gray-500 mb-1">Total</p>
+                    <p className="text-sm font-semibold text-white">
+                      {formatUSD(sale.total_amount)}
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl bg-white/[0.03] p-3">
+                    <p className="text-xs text-gray-500 mb-1">Abonado</p>
+                    <p className="text-sm font-semibold text-white">
+                      {formatUSD(sale.paid_amount)}
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl bg-white/[0.03] p-3">
+                    <p className="text-xs text-gray-500 mb-1">Vendedor</p>
+                    <p className="text-sm font-medium text-white break-words">
+                      {sale.employee_name_snapshot?.trim() || 'No disponible'}
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl bg-white/[0.03] p-3">
+                    <p className="text-xs text-gray-500 mb-1">Comisión</p>
+                    <p className="text-sm font-medium text-white">
+                      {percentage ? `${percentage}%` : 'No disponible'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Saldo */}
+                <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-3">
+                  <span className="text-sm text-gray-400">
+                    Saldo pendiente
+                  </span>
+
+                  <span
+                    className={`text-base font-bold ${activeTab === 'pending'
+                        ? 'text-amber-400'
+                        : 'text-emerald-400'
+                      }`}
+                  >
+                    {formatUSD(sale.remaining_balance)}
+                  </span>
+                </div>
+
+                {/* Acciones */}
+                <div className="flex items-center justify-end gap-2 border-t border-white/10 pt-3">
+                  {activeTab === 'pending' && (
+                    <button
+                      type="button"
+                      onClick={() => openPaymentModal(sale)}
+                      disabled={isPaymentPending || hasUncertainPayment}
+                      aria-label="Registrar abono"
+                      title="Registrar abono"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-orange-500/15 text-orange-400 border border-orange-500/20 hover:bg-orange-500 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    >
+                      <Wallet size={20} />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setHistorySale(sale)}
+                    aria-label="Historial"
+                    title="Historial"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-slate-500/10 text-slate-400 border border-slate-500/20 hover:bg-slate-500/20 hover:text-white transition-colors"
+                  >
+                    <History size={20} />
+                  </button>
+                </div>
+              </article>
+            );
+          })
+        )}
+
+        {!salesQuery.isLoading && sales.length > 0 && (
+          <Pagination
+            currentPage={page}
+            totalPages={totalPages}
+            onPageChange={setPage}
+          />
+        )}
+      </div>
 
       <Modal
         isOpen={Boolean(selectedSale)}

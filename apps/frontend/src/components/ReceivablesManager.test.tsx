@@ -136,6 +136,10 @@ function createPaymentResponse(options: {
   };
 }
 
+function getDesktopReceivables() {
+  return within(screen.getByTestId('desktop-receivables'));
+}
+
 function configureSalesQuery(
   overrides: Record<string, unknown> = {},
 ) {
@@ -177,15 +181,22 @@ describe('ReceivablesManager', () => {
   });
   it('renderiza las cuentas pendientes con sus saldos', () => {
     render(<ReceivablesManager />);
+
+    const desktop = within(
+      screen.getByTestId('desktop-receivables')
+    );
+
     expect(
       screen.getByRole('heading', { name: 'Cuentas por Cobrar' })
     ).not.toBeNull();
-    expect(screen.getByText('Cliente de prueba')).not.toBeNull();
-    expect(screen.getByText('$100.00')).not.toBeNull();
-    expect(screen.getByText('$30.00')).not.toBeNull();
-    expect(screen.getByText('$70.00')).not.toBeNull();
+
+    expect(desktop.getByText('Cliente de prueba')).not.toBeNull();
+    expect(desktop.getByText('$100.00')).not.toBeNull();
+    expect(desktop.getByText('$30.00')).not.toBeNull();
+    expect(desktop.getByText('$70.00')).not.toBeNull();
+
     expect(
-      screen.getByRole('button', { name: 'Registrar abono' })
+      desktop.getByRole('button', { name: 'Registrar abono' })
     ).not.toBeNull();
   });
   it('consulta las cuentas saldadas al cambiar de pestaña', async () => {
@@ -223,7 +234,8 @@ describe('ReceivablesManager', () => {
   it('conserva los datos anteriores y advierte si falla la actualización', () => {
     configureSalesQuery({ isError: true });
     render(<ReceivablesManager />);
-    expect(screen.getByText('Cliente de prueba')).not.toBeNull();
+    const desktop = getDesktopReceivables();
+    expect(desktop.getByText('Cliente de prueba')).not.toBeNull();
     expect(
       screen.getByText(/datos anteriores, que podrían estar desactualizados/)
     ).not.toBeNull();
@@ -237,19 +249,37 @@ describe('ReceivablesManager', () => {
         currentPage: 1,
       },
     });
+
     render(<ReceivablesManager />);
+
+    const desktop = getDesktopReceivables();
+    const mobile = within(
+      screen.getByTestId('mobile-receivables'),
+    );
+
     expect(
-      screen.getByText('No hay cuentas pendientes.')
+      desktop.getByText('No hay cuentas pendientes.'),
     ).not.toBeNull();
+
     expect(
-      screen.getByText('Las ventas a crédito aparecerán aquí.')
+      mobile.getByText('No hay cuentas pendientes.'),
+    ).not.toBeNull();
+
+    expect(
+      desktop.getByText('Las ventas a crédito aparecerán aquí.'),
+    ).not.toBeNull();
+
+    expect(
+      mobile.getByText('Las ventas a crédito aparecerán aquí.'),
     ).not.toBeNull();
   });
   // New tests
   it('abre y cierra el modal de registro de abono', async () => {
     render(<ReceivablesManager />);
     fireEvent.click(
-      screen.getByRole('button', { name: 'Registrar abono' })
+      getDesktopReceivables().getByRole('button', {
+        name: 'Registrar abono',
+      }),
     );
     expect(
       screen.getByRole('heading', { name: 'Registrar abono' })
@@ -266,7 +296,9 @@ describe('ReceivablesManager', () => {
     render(<ReceivablesManager />);
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Registrar abono' })
+      getDesktopReceivables().getByRole('button', {
+        name: 'Registrar abono',
+      })
     );
 
     fireEvent.change(screen.getByLabelText('Importe recibido'), {
@@ -299,7 +331,9 @@ describe('ReceivablesManager', () => {
     render(<ReceivablesManager />);
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Registrar abono' })
+      getDesktopReceivables().getByRole('button', {
+        name: 'Registrar abono',
+      })
     );
 
     fireEvent.change(screen.getByLabelText('Importe recibido'), {
@@ -382,7 +416,9 @@ describe('ReceivablesManager', () => {
     render(<ReceivablesManager />);
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Registrar abono' }),
+      getDesktopReceivables().getByRole('button', {
+        name: 'Registrar abono',
+      })
     );
 
     fireEvent.change(screen.getByLabelText('Importe recibido'), {
@@ -410,7 +446,9 @@ describe('ReceivablesManager', () => {
     render(<ReceivablesManager />);
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Registrar abono' }),
+      getDesktopReceivables().getByRole('button', {
+        name: 'Registrar abono',
+      })
     );
 
     fireEvent.change(screen.getByLabelText('Moneda recibida'), {
@@ -460,7 +498,9 @@ describe('ReceivablesManager', () => {
     render(<ReceivablesManager />);
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Registrar abono' }),
+      getDesktopReceivables().getByRole('button', {
+        name: 'Registrar abono',
+      })
     );
 
     fireEvent.change(screen.getByLabelText('Moneda recibida'), {
@@ -527,7 +567,9 @@ describe('ReceivablesManager', () => {
     render(<ReceivablesManager />);
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Registrar abono' }),
+      getDesktopReceivables().getByRole('button', {
+        name: 'Registrar abono',
+      })
     );
 
     fireEvent.change(screen.getByLabelText('Moneda recibida'), {
@@ -607,13 +649,14 @@ describe('ReceivablesManager', () => {
 
     render(<ReceivablesManager />);
 
-    expect(screen.getByText('Soto Rosa')).not.toBeNull();
-    expect(screen.getByText('10.00%')).not.toBeNull();
+    const desktop = getDesktopReceivables();
+    expect(desktop.getByText('Soto Rosa')).not.toBeNull();
+    expect(desktop.getByText('10.00%')).not.toBeNull();
 
-    expect(screen.getByText('María Pérez')).not.toBeNull();
-    expect(screen.getByText('0.00%')).not.toBeNull();
+    expect(desktop.getByText('María Pérez')).not.toBeNull();
+    expect(desktop.getByText('0.00%')).not.toBeNull();
 
-    expect(screen.getAllByText('No disponible')).toHaveLength(2);
+    expect(desktop.getAllByText('No disponible')).toHaveLength(2);
   });
   it('muestra el historial y calcula las comisiones con las tasas históricas', () => {
     vi.mocked(useCustomerPaymentHistory).mockReturnValue({
@@ -676,14 +719,23 @@ describe('ReceivablesManager', () => {
     render(<ReceivablesManager />);
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Historial' }),
+      getDesktopReceivables().getByRole('button', {
+        name: 'Historial',
+      })
     );
 
-    expect(
-      screen.getByRole('heading', { name: 'Historial de comisiones' }),
-    ).not.toBeNull();
+    const historyHeading = screen.getByRole('heading', {
+      name: 'Historial de comisiones',
+    });
 
-    expect(screen.getAllByText('Soto Rosa')).toHaveLength(2);
+    const historyDialog = historyHeading.closest('dialog');
+
+    expect(historyDialog).not.toBeNull();
+
+    const history = within(historyDialog as HTMLElement);
+
+    expect(history.getByText('Soto Rosa')).not.toBeNull();
+
     expect(screen.getByText('123456789')).not.toBeNull();
 
     expect(screen.getByText('1000 Bs/USD')).not.toBeNull();
@@ -794,7 +846,9 @@ describe('ReceivablesManager', () => {
     render(<ReceivablesManager />);
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Historial' }),
+      getDesktopReceivables().getByRole('button', {
+        name: 'Historial',
+      })
     );
 
     expect(
@@ -873,7 +927,9 @@ describe('ReceivablesManager', () => {
     render(<ReceivablesManager />);
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'Historial' }),
+      getDesktopReceivables().getByRole('button', {
+        name: 'Historial',
+      })
     );
 
     // Cada comisión: 0.005 × 1 = 0.01 VES después del redondeo.
@@ -882,5 +938,24 @@ describe('ReceivablesManager', () => {
     // El total debe sumar los importes ya redondeados: 0.01 + 0.01.
     expect(screen.getByText('Bs. 0,02')).not.toBeNull();
   });
+  it('muestra todos los datos de la cuenta en la vista móvil', () => {
+    render(<ReceivablesManager />);
 
+    const mobile = within(
+      screen.getByTestId('mobile-receivables')
+    );
+
+    expect(mobile.getByText('Cliente de prueba')).not.toBeNull();
+    expect(mobile.getByText('$100.00')).not.toBeNull();
+    expect(mobile.getByText('$30.00')).not.toBeNull();
+    expect(mobile.getByText('$70.00')).not.toBeNull();
+    expect(mobile.getByText('Vendedor')).not.toBeNull();
+    expect(mobile.getByText('Comisión')).not.toBeNull();
+    expect(
+      mobile.getByRole('button', { name: 'Registrar abono' })
+    ).not.toBeNull();
+    expect(
+      mobile.getByRole('button', { name: 'Historial' })
+    ).not.toBeNull();
+  });
 });
